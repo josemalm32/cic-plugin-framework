@@ -63,7 +63,8 @@ def build(work, entries):
     files = {HDD + '/routes.so': rt.read_bytes(),
              HDD + '/pkg.sh': (ROOT / 'packaging/hdd/pkg.sh').read_bytes().replace(b'\r\n', b'\n')}
     common = [compile_c(s) for s in ('src/bootstrap/loader.c', 'src/runtime/input.c',
-                                     'src/bootstrap/input_map.c')]
+                                     'src/bootstrap/input_map.c',
+                                     'src/bootstrap/input_parcel.c')]
     for name, menu, title, target in entries:
         obj = work / (name + '.o')
         config = work / (name + '.h')

@@ -43,7 +43,9 @@ The existing destruction invokes the native deleting destructor at vtable[1]; do
 delete on an incomplete declaration or a different C++ allocator.
 
 `addHandlerWithMap` is missing from the C13/2010 framework; keep capability detection
-and the Parcel handlers path. Do not impose that export as a dependency of the loader.
+and the Parcel handlers path (`src/bootstrap/input_parcel.c`). In B1009-500-1019C the action 112 of
+`CTerminalUIState::onKeyInputEvent` goes through `CRemoteAppAction` like any button and 0x08ce78c4 writes
+the Map fields in order: 11 as u32, 12 and 13 as one byte; for an event, fields 4 and 23 as one byte. Do not impose that export as a dependency of the loader.
 updateModel must not be executed from create before the adapter has been started.
 
 ## Use in this repository (`src/cic/cic_plugin_abi.h`)

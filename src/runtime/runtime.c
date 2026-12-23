@@ -38,7 +38,7 @@ int spawnl(int mode, const char *path, const char *arg0, ...);
 #define CF_AUTO_MAX       2u      /* tantos seguidos -> autostart desactivado */
 #define CF_AUTO_STABLE_MS 120000u /* 2 min sin reinicio = arranque estable */
 #define CF_FRAMEWORK_ABI 4u /* 4: shared plugin logging and child capture */
-#define CF_VERSION_TEXT "CFW 0.9.5"
+#define CF_VERSION_TEXT "CFW 0.9.6"
 
 static const char *const kUsbRoots[] = { "/fs/usb0/plugins", "/fs/usb1/plugins" };
 /* Archivo vacío en la raíz del USB: no arrancar módulos native al encender. */

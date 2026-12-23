@@ -54,9 +54,18 @@ It never applies after the camera guard hid the overlay or after the module aske
 the runtime also sends hidden and keeps the inherited FOCUS3 event.
 
 The bootstrap optionally resolves the two `addHandlerWithMap`, const lookup and
-Variant::type. They are missing in some C13/2010 profiles: they are not mandatory imports of the
-loader. Without them KEY/VISIBILITY are not published; an app that needs them must
-explain the incompatibility, not capture or guess a Parcel. Old modules
+Variant::type; they are not mandatory imports of the loader. The 2009/2010 frameworks (B0909, B1003, B1009)
+lack `addHandlerWithMap`: there `input_parcel.c` reads the same events from the Parcel handlers and the module
+gets the same normalized KEY/VISIBILITY. Integers are big-endian and a bool is one byte (0 or 255):
+
+| Event | Parcel |
+|---|---|
+| Key (action 112) | `[u16 action] u32 key [u8 released, u8 longpress]` |
+| Focus (event 1), visible (event 11) | `[u16 component, u16 event] u8 value` |
+
+B1009 sends the two key flags. B0909 and B1003 send the key alone, once per press, so the bootstrap adds the release.
+A Parcel with another size or id is ignored. If neither path is available KEY/VISIBILITY are not published; an app
+that needs them must explain the incompatibility, not capture or guess a Parcel. Old modules
 keep receiving the raw events; the normalized ones go only to the fullscreen owner.
 
 How HmiMain 9283417A delivers them:

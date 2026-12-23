@@ -22,6 +22,7 @@
 #include "bootstrap/reserved.h"
 #include "runtime/input.h"
 #include "bootstrap/input_map.h"
+#include "bootstrap/input_parcel.h"
 
 #include <pthread.h>
 #include <time.h>
@@ -215,7 +216,8 @@ static bool on_tramp(void *obj, const bmw::Parcel &p)
 
 /* Private native Map ABI: non-mutating lookup, node+12 holds Variant pointer.
  * Types 16/19 and data+4 are verified in the CIC factory TerminalUI consumer.
- * Resolve optionally: older C13 libraries do not export addHandlerWithMap. */
+ * Resolve optionally: B0909, B1003 and B1009 (C13) libraries do not export addHandlerWithMap;
+ * there the same events come through the Parcel handlers (register_parcel_input). */
 typedef bool (*MapStub)(void *,const void *);
 struct MapHandler { void *object; MapStub stub; };
 typedef void (*AddMap)(void *,unsigned,const MapHandler &);
@@ -245,6 +247,68 @@ static bool on_visible_map(void *obj,const void *map)
     if (!cf_input_map_visible(&g_input_ops,map,&visible) || !visible) return false;
     return cicfw_loader_dispatch(&in->loader,CICFW_EV_VISIBILITY,1,0)!=0;
 }
+/* The flash XML carries the page, list screen, options and popup states. */
+#define CF_INPUT_CAPS (CICFW_HOST_CAP_KEY|CICFW_HOST_CAP_VISIBILITY|CICFW_HOST_CAP_HMI_PAGE|\
+    CICFW_HOST_CAP_HMI_SCREEN|CICFW_HOST_CAP_HMI_OPTIONS|CICFW_HOST_CAP_HMI_POPUP)
+
+/* Parcel::size / getRawData: the shared read cursor is not moved. */
+typedef unsigned (*ParcelSize)(const bmw::Parcel *);
+typedef const unsigned char *(*ParcelRaw)(const bmw::Parcel *);
+static ParcelSize g_parcel_size;
+static ParcelRaw g_parcel_raw;
+static int g_parcel_input;         /* CF_ACTION_TERMINAL belongs to on_key_parcel */
+static bool on_key_parcel(void *obj,const bmw::Parcel &p)
+{
+    Inst *in = static_cast<Inst *>(obj);
+    CicFwKeyEventV1 event;
+    int32_t r;
+    int kind = cf_input_parcel_key(g_parcel_raw(&p),g_parcel_size(&p),CF_ACTION_TERMINAL,&event);
+    if (kind==CF_PARCEL_NONE) return false;
+    r=cicfw_loader_dispatch(&in->loader,CICFW_EV_KEY,event.key,&event);
+    if (kind==CF_PARCEL_PRESS) {
+        event.pressed=0;
+        r|=cicfw_loader_dispatch(&in->loader,CICFW_EV_KEY,event.key,&event);
+    }
+    return r!=0;
+}
+static bool on_focus_parcel(void *obj,const bmw::Parcel &p)
+{
+    Inst *in = static_cast<Inst *>(obj);
+    unsigned visible;
+    if (!cf_input_parcel_flag(g_parcel_raw(&p),g_parcel_size(&p),CF_EVENT_FOCUS,&visible)) return false;
+    return cicfw_loader_dispatch(&in->loader,CICFW_EV_VISIBILITY,visible,0)!=0;
+}
+static bool on_visible_parcel(void *obj,const bmw::Parcel &p) /* only "visible", as on_visible_map */
+{
+    Inst *in = static_cast<Inst *>(obj);
+    unsigned visible;
+    if (!cf_input_parcel_flag(g_parcel_raw(&p),g_parcel_size(&p),CF_EVENT_VISIBLE,&visible) || !visible)
+        return false;
+    return cicfw_loader_dispatch(&in->loader,CICFW_EV_VISIBILITY,1,0)!=0;
+}
+static void register_parcel_input(Inst *in,void *self)
+{
+    static const unsigned states[]={CF_STATE_TERMINAL,CF_STATE_NATIVE,CF_STATE_SCREEN};
+    void *lib=self,*s=0,*d=0;
+    unsigned i;
+    CicHandler h;
+    for (i=0;i<2 && !(s && d);++i) {
+        if (i) lib=dlopen("libCoreFramework.A.so",2);
+        if (!lib) return;
+        s=dlsym(lib,"_ZNK3bmw6Parcel4sizeEv");
+        d=dlsym(lib,"_ZNK3bmw6Parcel10getRawDataEv");
+    }
+    if (!s || !d) return;
+    __builtin_memcpy(&g_parcel_size,&s,sizeof g_parcel_size);
+    __builtin_memcpy(&g_parcel_raw,&d,sizeof g_parcel_raw);
+    h.object=in; h.stub=&on_key_parcel; in->app->addHandler(CF_ACTION_TERMINAL,h);
+    for (i=0;i<sizeof states/sizeof states[0];++i) {
+        h.stub=&on_focus_parcel; in->app->addHandler(states[i],CF_EVENT_FOCUS,h);
+        h.stub=&on_visible_parcel; in->app->addHandler(states[i],CF_EVENT_VISIBLE,h);
+    }
+    g_parcel_input=1;
+    g_input_caps=CF_INPUT_CAPS;
+}
 static void register_input(Inst *in)
 {
     void *self=dlopen(0,2),*a,*b,*l,*t;
@@ -256,7 +320,8 @@ static void register_input(Inst *in)
     b=dlsym(self,"_ZN3bmw9PluginApp17addHandlerWithMapEjjRKNS_8DelegateIbRKNS_3MapIjNS_7VariantEEEvvvEE");
     l=dlsym(self,"_ZNK3bmw3MapIjNS_7VariantEE10getAssocAtERKjRj");
     t=dlsym(self,"_ZNK3bmw7Variant4typeEv");
-    if (!a || !b || !l || !t) return;
+    if (!a || !b) { register_parcel_input(in,self); return; }
+    if (!l || !t) return;
     __builtin_memcpy(&add,&a,sizeof add); __builtin_memcpy(&focus,&b,sizeof focus);
     __builtin_memcpy(&g_input_ops.lookup,&l,sizeof g_input_ops.lookup);
     __builtin_memcpy(&g_input_ops.type,&t,sizeof g_input_ops.type);
@@ -267,9 +332,7 @@ static void register_input(Inst *in)
     h.stub=on_visible_map; focus(in->app,CF_STATE_TERMINAL,CF_EVENT_VISIBLE,h);
     focus(in->app,CF_STATE_NATIVE,CF_EVENT_VISIBLE,h);
     focus(in->app,CF_STATE_SCREEN,CF_EVENT_VISIBLE,h);
-    /* The flash XML carries the page, list screen, options and popup states. */
-    g_input_caps=CICFW_HOST_CAP_KEY|CICFW_HOST_CAP_VISIBILITY|CICFW_HOST_CAP_HMI_PAGE|
-        CICFW_HOST_CAP_HMI_SCREEN|CICFW_HOST_CAP_HMI_OPTIONS|CICFW_HOST_CAP_HMI_POPUP;
+    g_input_caps=CF_INPUT_CAPS;
 }
 
 /* addDataUpdateHandler is not in every profile: optional through dlsym. */
@@ -283,6 +346,8 @@ static void register_trampolines(Inst *in)
     unsigned i;
     h.stub = &on_tramp;
     for (i = 0; i < CF_ACTION_COUNT; ++i) {
+        if (g_parcel_input && CF_ACTION_FIRST + i == CF_ACTION_TERMINAL)
+            continue; /* keys: on_key_parcel */
         in->tramps[i].kind = CICFW_EV_ACTION;
         in->tramps[i].id = CF_ACTION_FIRST + i;
         in->tramps[i].inst = in;
@@ -538,8 +603,8 @@ extern "C" void *cf_create(bmw::IDispatcher &dispatcher, const char *name,
     h.stub = &on_open;
     app->addHandler(CF_ACTION_OPEN, h);
     app->addHandler(CF_STATE_APPS, CF_EVENT_FOCUS, h);
+    register_input(in); /* first: it may take CF_ACTION_TERMINAL */
     register_trampolines(in);
-    register_input(in);
 #ifdef CF_DEFER_XML
     if (in->slot[0] != '@')
         defer_install(in, name);

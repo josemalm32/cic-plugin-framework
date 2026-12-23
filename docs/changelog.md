@@ -4,6 +4,14 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.9.6 — keys and focus on 2009/2010 CICs
+
+- Fullscreen apps open on HmiMain builds without `addHandlerWithMap` (C13 B1009-500-1019C, B1003-500-0947B and other
+  B0909/B1003/B1009 builds). There the iDrive keys, the focus and the page visibility are read from the Parcel handlers,
+  so `KEY`, `VISIBILITY` and the BMW page templates are published as on newer builds. Before, an app such as Live Monitor
+  answered "Update CFW: missing graphics, keys or focus".
+- The ABI does not change; apps do not need a rebuild.
+
 ## 0.9.5 — back after camera and PDC
 
 - An app comes back after the camera or PDC view also when the view moved the CIC to its main menu first. Its page is

@@ -76,8 +76,13 @@ def stub_lib(t, out, soname, names):
     return out / soname
 
 
-def link(t, out_so, soname, objs, libs):
-    t.run('ntosh-ld', ['-EL', '-shared', '-soname', soname, '-z', 'defs', '-o', out_so]
+def link(t, out_so, soname, objs, libs, exports=()):
+    extra = []
+    if exports:  # everything else stays local: no dynsym, PLT or relocation entry for it
+        script = Path(out_so).with_suffix('.map')
+        script.write_text('{ global: ' + ' '.join(e + ';' for e in exports) + ' local: *; };\n', encoding='ascii')
+        extra = ['--version-script', script]
+    t.run('ntosh-ld', ['-EL', '-shared', '-soname', soname, '-z', 'defs', *extra, '-o', out_so]
           + objs + libs + [t.libc, t.libgcc])
     t.run('ntosh-strip', [out_so])
     return out_so
@@ -299,7 +304,10 @@ def main():
     t.run('ntosh-gcc-3.3.5', CFLAGS + ['-c', ROOT / 'src/runtime/input.c', '-o', input_o])
     input_map_o=b / 'input_map.o'
     t.run('ntosh-gcc-3.3.5',CFLAGS+['-c',ROOT / 'src/bootstrap/input_map.c','-o',input_map_o])
-    cf_so = link(t, b / 'CFW.so', 'CFW.so', [boot_o, loader_o, input_o,input_map_o], stub_libs)
+    input_parcel_o=b / 'input_parcel.o'
+    t.run('ntosh-gcc-3.3.5',CFLAGS+['-c',ROOT / 'src/bootstrap/input_parcel.c','-o',input_parcel_o])
+    cf_so = link(t, b / 'CFW.so', 'CFW.so', [boot_o, loader_o, input_o,input_map_o,input_parcel_o], stub_libs,
+                 exports=('pluginAppInfo', 'cf_create', 'cf_destroy'))
 
     # Public graphics provider: no LVGL, no dependency on the demo executable.
     from build_gfx import PROVIDERS as GFX_PROVIDERS
