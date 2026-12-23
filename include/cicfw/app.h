@@ -26,6 +26,10 @@ extern "C" {
 #define CFW_APP_BACKGROUND 1u /* keeps running after its screen closes; restarted if it fails */
 #define CFW_APP_OWN_UI     2u /* open() receives ui = NULL and draws on lv_scr_act() */
 
+/* hmi(): the BMW list is the one on screen. The page, screen or full screen closed, also with BACK,
+ * or the page or screen asked for could not be shown. */
+#define CFW_HMI_LIST 1u
+
 typedef struct CfwApp {
     uint32_t abi, struct_size;
     uint32_t flags;
@@ -41,7 +45,7 @@ typedef struct CfwApp {
     void (*tick)(uint32_t elapsed_ms);      /* about every 20 ms on screen, 100 ms otherwise */
     /* BMW list of the app. */
     void (*select)(int row);
-    void (*hmi)(uint32_t id);               /* CICFW_HMI_*: buttons of page, options and popup */
+    void (*hmi)(uint32_t id);               /* CICFW_HMI_*: buttons of page, options and popup; CFW_HMI_LIST */
     void (*language)(uint32_t bmw_language);
     void (*data)(uint32_t id, const uint8_t *bytes, unsigned size); /* id 230..243, raw Parcel */
 } CfwApp;
@@ -96,7 +100,9 @@ int cfw_hmi_page(const CicFwHmiPageV1 *page);       /* NULL returns to the list 
 int cfw_hmi_screen(const CicFwHmiScreenV1 *screen); /* NULL returns to the list */
 int cfw_hmi_options(const CicFwHmiOptionsV1 *options);
 int cfw_hmi_popup(const CicFwHmiPopupV1 *popup);    /* NULL closes it */
-int cfw_hmi_notice(const char *text, uint32_t ms, uint32_t style); /* also in background */
+/* Also in background. ms = CICFW_NOTICE_FIXED keeps the text until "" or the end of the app. */
+int cfw_hmi_notice(const char *text, uint32_t ms, uint32_t style);
+uint32_t cfw_hmi_features(void); /* CICFW_HOST_CAP_HMI_*: what this CIC can show */
 
 #ifdef __cplusplus
 }

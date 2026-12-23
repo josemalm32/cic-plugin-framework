@@ -43,6 +43,8 @@ typedef struct {
     unsigned flags;
     unsigned language, language_sent;
     int log_sent;
+    unsigned features_sent;
+    int fixed;                   /* the fixed notice is of this app */
     Item queue[QUEUE];
     unsigned head, count;
     CfAppMsg hmi[HMI_QUEUE];     /* applied in the next turn */
@@ -51,6 +53,8 @@ typedef struct {
     unsigned data_new;
     char rows[CICFW_ROWS_MAX][CICFW_ROW_MAX];
     unsigned nrows;
+    char list[CICFW_ROWS_MAX][CICFW_ROW_MAX]; /* rows before a page or screen opened */
+    unsigned nlist;              /* 0 = none open */
     char status[CICFW_ROW_MAX];
     /* worker only */
     int pid, in, out;
@@ -103,6 +107,25 @@ static void say(State *s, const char *format) /* one %s: the name */
     snprintf(s->status, sizeof s->status, format, s->name);
 }
 
+/* The BMW list is back: with its own rows at once, without waiting for the app. */
+static void listed(State *s)
+{
+    if (s->nlist) memcpy(s->rows, s->list, sizeof s->rows), s->nrows = s->nlist;
+    s->nlist = 0;
+    push(s, CF_APP_HMI, CF_APP_LIST, 0, 0);
+}
+
+/* Its values are no longer updated: do not leave them in the line. */
+static void clear_fixed(State *s)
+{
+    CicFwNoticeV1 n;
+    if (!s->fixed) return;
+    s->fixed = 0;
+    n.struct_size = sizeof n;
+    n.text = ""; n.ms = CICFW_NOTICE_FIXED; n.style = 0;
+    s->host->hmi_notice(s->host->ctx, &n);
+}
+
 /* ---- worker ---- */
 
 static void note(State *s, const char *text)
@@ -131,18 +154,30 @@ static int pipe_pair(int p[2])
     return -1;
 }
 
+static unsigned features_of(State *s)
+{
+    unsigned v;
+    pthread_mutex_lock(&s->lock);
+    v = s->stop ? s->features_sent : s->host->capabilities;
+    pthread_mutex_unlock(&s->lock);
+    return v;
+}
+
 /* down[0] stays open here on purpose: with a reader left, a write after the death of the child
  * can never raise SIGPIPE inside HmiMain. */
 typedef struct { int down[2], up[2]; } Pipes;
 
 static int start(State *s, Pipes *p)
 {
-    char *argv[5];
+    char *argv[6], features[12];
     argv[0] = (char *)g_app.host_path;
     argv[1] = s->dir;
     argv[2] = s->id;
     argv[3] = s->name;
-    argv[4] = 0;
+    s->features_sent = features_of(s);
+    snprintf(features, sizeof features, "%u", s->features_sent);
+    argv[4] = features;
+    argv[5] = 0;
     if (pipe_pair(p->down)) return -1;
     if (pipe_pair(p->up)) {
         close(p->down[0]); close(p->down[1]);
@@ -210,12 +245,17 @@ static void received(State *s, CfAppMsg *m)
     case CF_APP_NOTICE:
         if (s->host->hmi_notice) {
             CicFwNoticeV1 n;
+            if (m->a == CICFW_NOTICE_FIXED) s->fixed = m->text[0] != 0;
             n.struct_size = sizeof n;
             n.text = m->text; n.ms = m->a; n.style = m->b;
             s->host->hmi_notice(s->host->ctx, &n);
         }
         break;
     case CF_APP_ENTER: case CF_APP_PAGE: case CF_APP_SCREEN: case CF_APP_OPTIONS: case CF_APP_POPUP:
+        if ((m->kind == CF_APP_PAGE || m->kind == CF_APP_SCREEN) && !m->c && !s->nlist) {
+            memcpy(s->list, s->rows, sizeof s->list);
+            s->nlist = s->nrows;
+        }
         if (s->hmi_count < HMI_QUEUE) s->hmi[s->hmi_count++] = *m;
         ask = 1;
         break;
@@ -259,6 +299,10 @@ static void transmit(State *s)
         m.kind = CF_APP_LOG; m.a = (unsigned)!s->log_sent;
         if (put(s, &m)) s->log_sent = !s->log_sent;
     }
+    if (s->ready && !s->stop && s->host->capabilities != s->features_sent) {
+        m.kind = CF_APP_FEATURES; m.a = s->host->capabilities;
+        if (put(s, &m)) s->features_sent = m.a;
+    }
     while (s->ready && s->count) {
         const Item *q = &s->queue[s->head];
         m.kind = q->kind; m.a = q->a; m.b = q->b; m.c = q->c;
@@ -286,7 +330,7 @@ static void ended(State *s, Pipes *p, int failed, const char *why)
     pthread_mutex_lock(&s->lock);
     wanted = s->autostart || (s->flags & CF_APP_BACKGROUND);
     s->ready = s->want_full = 0;
-    s->head = s->count = s->hmi_count = s->nrows = s->data_new = 0;
+    s->head = s->count = s->hmi_count = s->nrows = s->nlist = s->data_new = 0;
     s->retry = 0;
     if (failed) {
         if (now - s->started >= CF_APP_STABLE_MS) s->failures = 0;
@@ -301,6 +345,11 @@ static void ended(State *s, Pipes *p, int failed, const char *why)
     if (!s->stop) {
         if (s->visible && s->host->request_leave_fullscreen)
             s->host->request_leave_fullscreen(s->host->ctx);
+        clear_fixed(s);
+        memset(&s->hmi[0], 0, sizeof s->hmi[0]); /* its BMW page or screen closes too */
+        s->hmi[0].kind = CF_APP_PAGE;
+        s->hmi[0].c = 1;
+        s->hmi_count = 1;
         g_app.turn(s->slot);
     }
     pthread_mutex_unlock(&s->lock);
@@ -407,6 +456,7 @@ static void m_shutdown(void *self)
     State *s = (State *)self;
     pthread_mutex_lock(&s->lock);
     s->stop = 1;
+    clear_fixed(s);
     s->host = 0;
     pthread_mutex_unlock(&s->lock);
 }
@@ -443,11 +493,16 @@ static int m_select(void *self, int row)
 }
 
 /* Runs under the runtime lock, like every callback; the worker never takes that lock. */
-static void apply(State *s, CfAppMsg *m)
+static void apply(State *s, CfAppMsg *m, int shown)
 {
+    int rc = -1;
     const CicFwHostV1 *h = s->host;
     const char *t[8];
     memset(t, 0, sizeof t);
+    if (!shown) {
+        if ((m->kind == CF_APP_PAGE || m->kind == CF_APP_SCREEN) && !m->c) listed(s);
+        return;
+    }
     if (m->kind == CF_APP_ENTER) {
         if (s->flags & CF_APP_HAS_SCREEN) h->enter_fullscreen(h->ctx);
         return;
@@ -458,11 +513,11 @@ static void apply(State *s, CfAppMsg *m)
         p.title = t[0]; p.label = t[1]; p.button = t[2]; p.radio = t[3];
         p.tooltip[0] = t[4]; p.tooltip[1] = t[5]; p.tooltip[2] = t[6];
         p.checked = m->a;
-        h->hmi_page(h->ctx, m->c ? 0 : &p);
+        rc = h->hmi_page(h->ctx, m->c ? 0 : &p);
     } else if (m->kind == CF_APP_SCREEN && h->hmi_screen) {
         CicFwHmiScreenV1 p;
         p.struct_size = sizeof p; p.title = t[0]; p.label = t[1];
-        h->hmi_screen(h->ctx, m->c ? 0 : &p);
+        rc = h->hmi_screen(h->ctx, m->c ? 0 : &p);
     } else if (m->kind == CF_APP_OPTIONS && h->hmi_options) {
         CicFwHmiOptionsV1 p;
         p.struct_size = sizeof p;
@@ -475,6 +530,7 @@ static void apply(State *s, CfAppMsg *m)
         p.title = t[0]; p.text = t[1]; p.yes = t[2]; p.no = t[3];
         h->hmi_popup(h->ctx, m->c ? 0 : &p);
     }
+    if (rc && (m->kind == CF_APP_PAGE || m->kind == CF_APP_SCREEN) && !m->c) listed(s);
 }
 
 static int32_t m_event(void *self, uint32_t kind, uint32_t id, const void *parcel)
@@ -485,8 +541,11 @@ static int32_t m_event(void *self, uint32_t kind, uint32_t id, const void *parce
     pthread_mutex_lock(&s->lock);
     switch (kind) {
     case CF_MOD_EV_TURN:
-        for (i = 0; id && i < s->hmi_count; ++i) apply(s, &s->hmi[i]);
+        for (i = 0; i < s->hmi_count; ++i) apply(s, &s->hmi[i], id != 0);
         s->hmi_count = 0;
+        break;
+    case CICFW_MOD_EV_FOCUS:
+        listed(s);
         break;
     case CICFW_MOD_EV_VISIBILITY:
         set_visible(s, id != 0);

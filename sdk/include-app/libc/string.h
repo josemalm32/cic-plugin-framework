@@ -16,5 +16,7 @@ char *strcat(char *d, const char *s);
 char *strncat(char *d, const char *s, size_t n);
 char *strchr(const char *s, int c);
 char *strrchr(const char *s, int c);
+size_t strcspn(const char *s, const char *reject);
+size_t strspn(const char *s, const char *accept);
 char *strstr(const char *s, const char *find);
 #endif

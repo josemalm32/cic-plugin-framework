@@ -83,7 +83,7 @@ static int check(void)
 
 static int start(void)
 {
-    cfw_log("%s started", cfw_app_id());
+    cfw_log("%s started, features %u", cfw_app_id(), (unsigned)cfw_hmi_features());
     show_rows(0);
     return 0;
 }
@@ -131,7 +131,8 @@ static void select_row(int row)
     cfw_log("row %d", row);
     if (row == ROW_SCREEN) cfw_hmi_fullscreen(1);
     else if (row == ROW_PAGE) {
-        CicFwHmiPageV1 page = {.title = "Isolated Demo", .label = "Page of an isolated app", .button = "Close"};
+        CicFwHmiPageV1 page = {.title = "Isolated Demo", .label = "Page of an isolated app", .button = "Close",
+                                .tooltip = {"Fixed notice"}};
         cfw_hmi_page(&page);
     } else if (row == ROW_NOTICE) cfw_hmi_notice("Hello from an isolated app", 4000, 0);
     else if (row == ROW_CAR) cfw_job(ask_engine, engine_answered, 0);
@@ -148,6 +149,8 @@ static void select_row(int row)
 static void hmi(uint32_t id)
 {
     if (id == CICFW_HMI_BUTTON) cfw_hmi_page(0);
+    if (id == CFW_HMI_LIST) cfw_log("list on screen, features %u", (unsigned)cfw_hmi_features());
+    if (id == CICFW_HMI_TOOL1) cfw_hmi_notice("Fixed text", CICFW_NOTICE_FIXED, 0);
 }
 
 static void language(uint32_t id) { cfw_log("language %u", (unsigned)id); }

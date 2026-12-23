@@ -49,18 +49,23 @@ the app wants. The rest stay empty. The [template](../templates/app/app.c) is a 
 All callbacks run on the same thread, one at a time, so an app needs no locks between them. LVGL is used only there.
 A callback that takes longer than `CFW_APP_HANG_MS` ends the app.
 
+`hmi` receives `CFW_HMI_LIST` when the BMW list is the one on screen: the page, screen or full screen closed, also with BACK,
+or the page asked for could not be shown. An app sends the rows of a page after the page itself. The rows sent before come back with the list; the app sends them again
+if they have changed since.
+
 ## Services
 
 | Service | Functions |
 |---|---|
 | Interface | every `cicfw_ui_*` component and the LVGL 8.3 functions |
 | BMW screens | `cfw_hmi_rows`, `_page`, `_screen`, `_options`, `_popup`, `_notice`, `_fullscreen` |
+| What this CIC can show | `cfw_hmi_features`: pages and notices depend on the HmiMain version |
 | Slow work | `cfw_job`: one background thread, jobs in order, the result handed back to the app thread |
 | Car | `cfw_car_query`: fault memory reading and clearing, live values, through the service shared by all apps |
 | Files | `cfw_file_*` in the data folder, the installed assets or the USB drive |
 | Other | `cfw_log`, `cfw_time_ms`, `cfw_unix_time`, `cfw_sleep_ms`, `cfw_exit` |
 
-The C library is reduced to memory, text, numbers, `snprintf` and mathematics: the headers in `include-app/libc`. The exact
+The C library is reduced to memory, text, characters, numbers, `snprintf` and mathematics: the headers in `include-app/libc`. The exact
 list of functions is in `lib/app/symbols.txt`; the build refuses an app that needs anything else, such as
 direct access to files, processes, sockets or QNX devices.
 
@@ -70,6 +75,7 @@ direct access to files, processes, sockets or QNX devices.
 - An app without `CFW_APP_BACKGROUND` ends when the user leaves its full screen. With the flag it keeps running and `tick` continues.
 - When an app with that flag or `autostart=1` fails, CFW starts it again after 2, 4 and 8 seconds. After the third time, or for any other app,
   the list shows `<name> failed: press to open`.
+- A fixed notice (`CICFW_NOTICE_FIXED`) goes away when the app ends.
 - `cfw_log` lines go to `logs/<id>/plugin.log` with the time in front, while Settings > CFW > Logging is on.
 - Installing another version replaces the running one without restarting the CIC.
 

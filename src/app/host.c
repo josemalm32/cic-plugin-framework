@@ -242,6 +242,10 @@ int cfw_hmi_notice(const char *text, uint32_t ms, uint32_t style)
     return post(&m);
 }
 
+static volatile uint32_t features;
+
+uint32_t cfw_hmi_features(void) { return features; }
+
 /* ---- jobs ---- */
 
 static struct { CfwJobFn work, done; void *arg; } jobs[JOBS];
@@ -652,6 +656,7 @@ static int handle(CfAppMsg *m)
     case CF_APP_DATA:
         if (app.data) app.data(m->a, (const uint8_t *)m->text, m->b < sizeof m->text ? m->b : (unsigned)sizeof m->text);
         break;
+    case CF_APP_FEATURES: features = m->a; break;
     case CF_APP_LOG:
         pthread_mutex_lock(&log_lock);
         log_to(m->a != 0);
@@ -717,7 +722,8 @@ int main(int argc, char **argv)
     self_path = argv[0];
     signal(SIGPIPE, SIG_IGN);
     if (argc == 4 && !strcmp(argv[1], "--guard")) return guard_main(atol(argv[2]), atoi(argv[3]));
-    if (argc != 4) return 2;
+    if (argc != 5) return 2;
+    features = (uint32_t)strtoul(argv[4], 0, 10);
     app_dir = argv[1]; app_id = argv[2]; app_name = argv[3];
     log_start();
     signal(SIGTERM, on_stop);

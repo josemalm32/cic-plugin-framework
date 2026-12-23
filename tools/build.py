@@ -289,6 +289,7 @@ def check_usb(usb):
 # C library functions an isolated app may use (sdk/include-app/libc). Everything else is cfw_*.
 APP_LIBC = '''memcpy memmove memset memchr memcmp strlen strcmp strncmp strcpy strncpy strcat strncat strchr strrchr
 strstr malloc calloc realloc free abort abs atoi strtol strtoul strtod qsort snprintf vsnprintf sscanf
+strcspn strspn sprintf isalnum isalpha isdigit isspace isxdigit tolower toupper
 fabs floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 pow fmod'''.split()
 
 

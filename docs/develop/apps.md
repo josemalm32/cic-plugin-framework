@@ -19,7 +19,8 @@ The host is linked with the QNX compiler and carries its own LVGL. HmiMain never
 
 Two pipes carry fixed 512-byte records, small enough to be written whole. Writes from HmiMain never block: when the pipe
 of an app is full the record waits in a queue. What an app asks from the BMW interface is applied on the HMI thread in
-its next turn, within about 100 ms, and only while that app is on screen.
+its next turn, within about 100 ms, and only while that app is on screen; a page that could not be shown is answered with
+`CFW_HMI_LIST`.
 
 `cfw_log` writes to `logs/<id>/plugin.log` with the time in front. The host follows the Logging switch while it runs and renames
 a log of 1 MB to `plugin.log.1`.
@@ -31,6 +32,7 @@ a log of 1 MB to `plugin.log.1`.
 | the process ends or crashes | the full screen is closed, the reason goes to the log of the app |
 | no answer in 8 s (20 s while starting) | the process is killed; same as a crash |
 | crash on screen | a small guard process gives the display back to HmiMain |
+| the app ends in any way | its BMW page closes and its fixed notice is removed |
 | shutdown or uninstall | `stop` runs; the process is killed if it has not ended in 3 s |
 
 The host runs with a lower priority than HmiMain.

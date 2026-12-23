@@ -19,7 +19,8 @@
 static int failed, spawns, last_pid;
 static pthread_mutex_t state_lock = PTHREAD_MUTEX_INITIALIZER;
 static int turn_wanted, leave_wanted, visible, notices, pages, closes, enters;
-static char page_title[64], log_text[4096];
+static char page_title[64], log_text[4096], fixed[64] = "?";
+static int refuse_page;
 static const CicFwModuleV1 *module;
 static void *self;
 static CicFwHostV1 host;
@@ -58,11 +59,17 @@ static int h_parcel(void *c, const void *p, unsigned char *b, unsigned cap)
 static int h_page(void *c, const CicFwHmiPageV1 *p)
 {
     (void)c;
+    if (refuse_page) return -1;
     if (p) { ++pages; snprintf(page_title, sizeof page_title, "%s|%s", p->title, p->button); } else ++closes;
     return 0;
 }
 static int h_notice(void *c, const CicFwNoticeV1 *n)
-{ (void)c; if (!strcmp(n->text, "Hello from an isolated app") && n->ms == 4000) ++notices; return 0; }
+{
+    (void)c;
+    if (n->ms == CICFW_NOTICE_FIXED) snprintf(fixed, sizeof fixed, "%s", n->text);
+    else if (!strcmp(n->text, "Hello from an isolated app") && n->ms == 4000) ++notices;
+    return 0;
+}
 
 static int spawn_app(const char *id, const char *path, char *const argv[], int in, int out)
 {
@@ -167,6 +174,29 @@ static void check_log(const char *root)
     pick(4); pump(500);
     log_size(root, "plugin.log", " row 4", &found);
     check(found, "logging switched on while the app runs, lines carry the time");
+    log_size(root, "plugin.log", "list on screen", &found);
+    check(!found, "no list event while the page is open");
+    pick(3); check(wait_row(8, "Engine", 5000), "rows before the page");
+    pick(1); pump(300);
+    pick(4); check(wait_row(8, "Services", 3000), "rows sent while the page is open");
+    event(CICFW_MOD_EV_FOCUS, 1, 0);
+    check(row_is(8, "Engine"), "rows of the list back at once");
+    pump(300);
+    log_size(root, "plugin.log", "list on screen, features 196", &found);
+    check(found, "told about the way back to the list");
+    host.capabilities = 4; pump(300);
+    refuse_page = 1; pick(1); pump(400); refuse_page = 0;
+    {
+        char all[4096] = "", path[256];
+        FILE *f;
+        snprintf(path, sizeof path, "%s/app-demo/plugin.log", root);
+        f = fopen(path, "r");
+        if (f) { all[fread(all, 1, sizeof all - 1, f)] = 0; fclose(f); }
+        {
+            const char *first = strstr(all, "list on screen");
+            check(first && strstr(first + 1, "list on screen, features 4"), "told about a refused page");
+        }
+    }
     logging = 0; pump(500);
     n = log_size(root, "plugin.log", "", 0);
     pick(4); pump(500);
@@ -193,7 +223,7 @@ int main(int argc, char **argv)
     host.abi_major = 1; host.struct_size = sizeof host; host.dir = argv[2];
     host.refresh = h_none; host.enter_fullscreen = h_enter; host.leave_fullscreen = h_none;
     host.request_leave_fullscreen = h_leave; host.set_message = h_message; host.log = h_log;
-    host.parcel_bytes = h_parcel; host.hmi_page = h_page; host.hmi_notice = h_notice;
+    host.capabilities = 196; host.parcel_bytes = h_parcel; host.hmi_page = h_page; host.hmi_notice = h_notice;
     module = cf_app_module(0, "app-demo", "Isolated Demo", 0);
     if (module->init(&host, &self)) { check(0, "init"); return 1; }
     event(CICFW_MOD_EV_DATA_UPDATE, 238, english);
@@ -204,6 +234,7 @@ int main(int argc, char **argv)
     pick(2); check(wait_int(&notices, 1, 3000), "notice");
     pick(1); check(wait_int(&pages, 1, 3000) && !strcmp(page_title, "Isolated Demo|Close"), "BMW page");
     event(CICFW_MOD_EV_ACTION, CICFW_HMI_BUTTON, 0); check(wait_int(&closes, 1, 3000), "page button");
+    event(CICFW_MOD_EV_FOCUS, 1, 0);
     pick(3); check(wait_row(8, argc == 4 ? "Engine: result 0" : "Engine: result", 30000), "job and shared diagnosis");
     if (argc == 4) check_log(argv[3]);
 
@@ -222,7 +253,11 @@ int main(int argc, char **argv)
     pump(1000); /* the guard of the dead process restores the BMW layers */
 
     pid = last_pid;
+    event(CICFW_MOD_EV_ACTION, CICFW_HMI_TOOL1, 0); pump(300);
+    check(!strcmp(fixed, "Fixed text"), "fixed notice");
+    closes = 0;
     pick(5); check(gone(pid, 3000), "crash ends only the app");
+    check(wait_int(&closes, 1, 2000) && !fixed[0], "crash closes its page and removes its fixed notice");
     check(wait_row(0, "Open the screen", 20000) && spawns == 3, "restarted after the crash");
     pid = last_pid;
     pick(6);
