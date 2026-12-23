@@ -64,6 +64,43 @@ class AgentSdkTests(unittest.TestCase):
             self.assertNotEqual(before, self.sdk.source_hashes(root))
 
 
+class IsolatedAppTests(unittest.TestCase):
+    setUp = AgentSdkTests.setUp
+
+    def kit(self, path):
+        folder = path / 'templates/app'; folder.mkdir(parents=True)
+        for name in ('app.c', 'plugin.ini'):
+            (folder / name).write_bytes((ROOT / 'sdk/templates/app' / name).read_bytes())
+        files = {p.relative_to(path).as_posix(): self.sdk.sha(p) for p in path.rglob('*') if p.is_file()}
+        (path / 'sdk.json').write_text(json.dumps({'files': files}))
+
+    def test_new_project_and_metadata(self):
+        with tempfile.TemporaryDirectory() as td:
+            kit = Path(td) / 'kit'; kit.mkdir(); self.kit(kit); project = Path(td) / 'p'
+            self.sdk.new_project(kit, project, 'demo', 'Demo', 'app')
+            self.assertEqual(self.sdk.validate_project(kit, project), 'demo')
+            self.assertTrue(self.sdk.is_app(project))
+            self.assertNotIn('@PLUGIN', (project / 'app.c').read_text() + (project / 'plugin.ini').read_text())
+            ini = (project / 'plugin.ini').read_text()
+            (project / 'plugin.ini').write_text(ini.replace('min_framework=5', 'min_framework=4'))
+            with self.assertRaisesRegex(ValueError, 'metadata'): self.sdk.validate_project(kit, project)
+
+    def test_library_checked_against_the_services(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td); (root / 'lib/app').mkdir(parents=True)
+            (root / 'lib/app/symbols.txt').write_text('cfw_log\nmemcpy\n')
+            for exported, undefined, needed, sysv, error in (
+                    ({'cfw_app_query'}, {'cfw_log'}, [], True, None),
+                    ({'cfw_app_query'}, {'cfw_log', 'fork'}, [], True, 'fork'),
+                    ({'cfw_app_query', 'other'}, set(), [], True, 'export only'),
+                    ({'cfw_app_query'}, set(), ['libc.so.6'], True, 'need no library'),
+                    ({'cfw_app_query'}, set(), [], False, 'app.so')):
+                self.sdk.app_symbols = lambda _: (exported, undefined, needed, sysv)
+                if error is None: self.sdk.check_app(root, root / 'app.so')
+                else:
+                    with self.assertRaisesRegex(ValueError, error): self.sdk.check_app(root, root / 'app.so')
+
+
 class AgentSdkValidationTests(unittest.TestCase):
     setUp = AgentSdkTests.setUp
     kit = AgentSdkTests.kit

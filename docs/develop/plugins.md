@@ -22,11 +22,11 @@ small parser is easy to bound.
 id=lvgl-demo          ; required. [a-z0-9-], 1..31, equal to the folder name
 name=Demo LVGL        ; required. Entry text (ASCII/Latin-1), 1..31
 version=1.0.0         ; required. Opaque text 1..15 [A-Za-z0-9._-], compared for equality only
-type=exec             ; optional. exec (default) | native
+type=exec             ; optional. exec (default) | native | app
 exec=run.sh 15        ; type=exec: command relative to the plugin folder
 lib=module.so         ; type=native: library relative to the plugin folder
 min_framework=1       ; optional. Minimum framework ABI (integer)
-autostart=1           ; optional, native only. Load at power-on (default 0)
+autostart=1           ; optional, native and app only. Load at power-on (default 0)
 menu=VehicleInformation ; optional. BMW section of the app's own entry (see below)
 ```
 
@@ -52,6 +52,7 @@ paths, `..` and duplicates are rejected.
 
 | Type | Runs | Use | Risk |
 |---|---|---|---|
+| `app` | `app.so` in its own process, managed by CFW ([isolated apps](apps.md)) | new apps: LVGL, BMW rows and pages, car data, diagnosis; built with a free GCC | isolated: a crash or a hang ends the app only |
 | `exec` | own process launched by the runtime | LVGL apps, tools, services | isolated: if it dies HmiMain keeps going |
 | `native` | `.so` loaded in HmiMain by the runtime | apps that need menu rows, fullscreen, events or car data | a bug can restart the CIC: trusted code only |
 

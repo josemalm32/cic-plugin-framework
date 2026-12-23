@@ -4,6 +4,12 @@ This directory is the complete public SDK. You can develop a plugin with its
 headers, libraries and tools without access to the CFW repository, firmware,
 private BMW sources or LVGL engine sources.
 
+## Two kinds of app
+
+- **Isolated app** (`new --kind app`): `type=app`, built with a free GCC, no QNX files, own process. Prefer it for new work.
+  Everything it needs is in [Isolated apps](docs/apps.md) and [app.h](include/cicfw/app.h).
+- **Graphical module** (`new`, default): `type=native`, needs the QNX toolchain. The rest of this file is about it.
+
 ## Read in this order
 
 1. [Quick start](docs/quickstart.md): requirements and first project.

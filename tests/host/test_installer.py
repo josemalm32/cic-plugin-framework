@@ -39,7 +39,7 @@ class InstallerTests(unittest.TestCase):
         pay.mkdir(parents=True)
         for n, data in (('CFW.so', b'so1'), ('CFW.xml', b'<x/>'), ('CFW.manifest', b'<m/>'),
                         ('runtime.so', b'rt1'), ('libcicfw-gfx.so', b'gfx1'),
-                        ('LVGL-LICENCE.txt', b'MIT'), ('cfwdiagd', b'diag1'),
+                        ('LVGL-LICENCE.txt', b'MIT'), ('cfwdiagd', b'diag1'), ('cicfw-app', b'app1'),
                         ('pkg.sh', b'#!/bin/sh\n')):
             (pay / n).write_bytes(data)
         self.slot_payload()
@@ -88,6 +88,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual((self.hdd / 'runtime.so').read_bytes(), b'rt1')
         self.assertEqual((self.hdd / 'libcicfw-gfx.so').read_bytes(), b'gfx1')
         self.assertEqual((self.hdd / 'cfwdiagd').read_bytes(), b'diag1')
+        self.assertEqual((self.hdd / 'cicfw-app').read_bytes(), b'app1')
         self.assertFalse((self.hdd / 'libcicfw-lvgl8.so.1').exists())
         self.assertFalse((self.hdd / 'libcicfw-ui.so.1').exists())
         self.assertTrue((self.hdd / 'data').is_dir())

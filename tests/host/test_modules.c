@@ -48,6 +48,17 @@ static int probe_init(const CicFwHostV1 *host,void **self)
 
 static CicFwModuleV1 g_bad;
 
+static int g_describes, g_describe_auto;
+static const CicFwModuleV1 *describe(int slot, const char *id, const char *name, int autostart)
+{
+    static CicFwModuleV1 m;
+    CHECK(slot >= 0 && strcmp(id, "iso") == 0 && strcmp(name, "Isolated") == 0);
+    ++g_describes;
+    g_describe_auto = autostart;
+    m = *cicfw_module_query();
+    return &m;
+}
+
 static const CicFwModuleV1 *fake_load(const char *path)
 {
     strcpy(g_loaded, path);
@@ -307,6 +318,15 @@ int main(void)
     cf_mod_set_capabilities(0u);
     CHECK(g_startups==1 && g_host->capabilities==0u);
     cf_mod_shutdown_all();
+    /* Isolated app: nothing is loaded in HmiMain and an update takes over without a restart. */
+    {
+        int loads = g_loads, a = cf_mod_open_app("iso", "/apps/iso/1", "Isolated", 1, describe);
+        CHECK(a >= 0 && g_describes == 1 && g_describe_auto == 1);
+        CHECK(cf_mod_open_app("iso", "/apps/iso/1", "Isolated", 0, describe) == a && g_describes == 1);
+        CHECK(cf_mod_open_app("iso", "/apps/iso/2", "Isolated", 0, describe) == a && g_describes == 2);
+        CHECK(g_loads == loads);
+        cf_mod_shutdown_all();
+    }
     if (fails)
         return 1;
     printf("test_modules OK\n");

@@ -154,36 +154,17 @@ static int valid_live(int s)
     return s >= 0 && s < CF_MOD_MAX && g_mod[s].live;
 }
 
-int cf_mod_open(const char *id, const char *dir, const char *lib)
+static int free_slot(const char *id)
 {
-    char path[CF_PATH_MAX + CF_CMD_MAX + 2];
-    CfMod *d;
-    int s = cf_mod_find(id), i;
-    if (s >= 0 && g_mod[s].live)
-        return s;
-    if (s < 0) {
-        for (i = 0; i < CF_MOD_MAX && s < 0; ++i)
-            if (!g_mod[i].used)
-                s = i;
-        if (s < 0)
-            return CF_MOD_ERR_FULL;
-    }
-    d = &g_mod[s];
-    if (strlen(dir) + strlen(lib) + 2 > sizeof path)
-        return CF_MOD_ERR_LOAD;
-    strcpy(path, dir);
-    strcat(path, "/");
-    strcat(path, lib);
-    if (d->m && strcmp(d->path, path) != 0)
-        return CF_MOD_ERR_RESTART; /* sin dlclose en HmiMain: la vieja sigue mapeada */
-    if (!d->m) {
-        if (!g_env.load)
-            return CF_MOD_ERR_LOAD;
-        d->m = g_env.load(path);
-        if (!d->m)
-            return CF_MOD_ERR_LOAD;
-        strcpy(d->path, path);
-    }
+    int i, s = cf_mod_find(id);
+    for (i = 0; i < CF_MOD_MAX && s < 0; ++i)
+        if (!g_mod[i].used)
+            s = i;
+    return s;
+}
+
+static int start(CfMod *d, const char *id, const char *dir)
+{
     d->used = 1;
     strncpy(d->id, id, sizeof d->id - 1);
     d->id[sizeof d->id - 1] = 0;
@@ -222,7 +203,53 @@ int cf_mod_open(const char *id, const char *dir, const char *lib)
     if (d->m->init(&d->host, &d->self) != 0)
         return CF_MOD_ERR_INIT;
     d->live = 1;
-    return s;
+    return slot_of(d);
+}
+
+int cf_mod_open(const char *id, const char *dir, const char *lib)
+{
+    char path[CF_PATH_MAX + CF_CMD_MAX + 2];
+    CfMod *d;
+    int s = free_slot(id);
+    if (s < 0)
+        return CF_MOD_ERR_FULL;
+    d = &g_mod[s];
+    if (d->live)
+        return s;
+    if (strlen(dir) + strlen(lib) + 2 > sizeof path)
+        return CF_MOD_ERR_LOAD;
+    strcpy(path, dir);
+    strcat(path, "/");
+    strcat(path, lib);
+    if (d->m && strcmp(d->path, path) != 0)
+        return CF_MOD_ERR_RESTART; /* sin dlclose en HmiMain: la vieja sigue mapeada */
+    if (!d->m) {
+        if (!g_env.load)
+            return CF_MOD_ERR_LOAD;
+        d->m = g_env.load(path);
+        if (!d->m)
+            return CF_MOD_ERR_LOAD;
+        strcpy(d->path, path);
+    }
+    return start(d, id, dir);
+}
+
+static void down(CfMod *d);
+
+int cf_mod_open_app(const char *id, const char *dir, const char *name, int autostart, CfDescribe describe)
+{
+    CfMod *d;
+    int s = free_slot(id);
+    if (s < 0)
+        return CF_MOD_ERR_FULL;
+    d = &g_mod[s];
+    if (d->live && strcmp(d->dir, dir) == 0)
+        return s;
+    if (d->m && d->path[0])
+        return CF_MOD_ERR_RESTART; /* it was a native module until this update */
+    down(d);
+    d->m = describe(s, id, name, autostart);
+    return start(d, id, dir);
 }
 
 int cf_mod_rows(int s, char rows[][CF_ROW_MAX], int max)

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,7 +35,7 @@ PROVIDERS = {
 RUNTIME_SOURCES = ['src/runtime/runtime.c', 'src/runtime/cic_hmi.c', 'src/runtime/menu.c',
                    'src/runtime/catalog.c', 'src/runtime/plugin_ini.c', 'src/runtime/modules.c',
                    'src/runtime/requests.c', 'src/runtime/log.c', 'src/runtime/camguard.c', 'src/runtime/focus.c',
-                   'src/runtime/notice.c', 'src/runtime/notice_hmi.c']
+                   'src/runtime/notice.c', 'src/runtime/notice_hmi.c', 'src/app/supervisor.c']
 CFLAGS = ['-m4', '-ml', '-fPIC', '-Os', '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'src')]
 CXXFLAGS = CFLAGS + ['-fno-exceptions', '-fno-rtti', '-fcheck-new']
 
@@ -228,7 +229,8 @@ def stage_usb(pkg, cfwtool):
         shutil.copyfile(pkg / 'hdd/cicfw' / n, pay / n)
     shutil.copyfile(ROOT / 'packaging/hdd/slots.sh', pay / 'slots.sh')
     shutil.copyfile(cfwtool, pay / 'cfwtool')
-    shutil.copyfile(pkg / 'hdd/cicfw/cfwdiagd', pay / 'cfwdiagd')
+    for n in ('cfwdiagd', 'cicfw-app'):
+        shutil.copyfile(pkg / 'hdd/cicfw' / n, pay / n)
     for p in (pkg / 'slots').iterdir():
         shutil.copyfile(p, pay / p.name)
     # Splash del instalador = binario LVGL (build_gfx.py) en modo --progress.
@@ -258,7 +260,7 @@ def stage_usb(pkg, cfwtool):
         for p in files:
             info = zipfile.ZipInfo(p.relative_to(usb).as_posix())
             info.compress_type = zipfile.ZIP_DEFLATED
-            exe = p.name in ('cfwtool', 'cfwsplash', 'cfwdiagd') or p.suffix == '.sh'
+            exe = p.name in ('cfwtool', 'cfwsplash', 'cfwdiagd', 'cicfw-app') or p.suffix == '.sh'
             info.external_attr = (0o100755 if exe else 0o100644) << 16
             z.writestr(info, p.read_bytes())
     print(f'USB: {usb}  zip: {rel}')
@@ -268,7 +270,7 @@ def stage_usb(pkg, cfwtool):
 def check_usb(usb):
     errs = []
     need = ['copie_scr.sh', 'CFW/cfwtool', 'CFW/CFW.so', 'CFW/CFW.xml', 'CFW/CFW.manifest',
-            'CFW/runtime.so', 'CFW/pkg.sh', 'CFW/slots.sh', 'CFW/libcicfw-gfx.so', 'CFW/cfwdiagd',
+            'CFW/runtime.so', 'CFW/pkg.sh', 'CFW/slots.sh', 'CFW/libcicfw-gfx.so', 'CFW/cfwdiagd', 'CFW/cicfw-app',
             'LEEME.TXT', 'CFW/LVGL-LICENCE.txt',
             'CFW/slot.xml', 'CFW/slot.manifest']
     allowed = set(need) | {'CFW/cfwsplash'}
@@ -282,6 +284,58 @@ def check_usb(usb):
     if not plain.startswith(b'#!/bin/ksh') or b'@VERSION@' in plain or b'@ABI@' in plain or b'\r' in plain:
         errs.append('copie_scr.sh does not decode to the installer script')
     return errs
+
+
+# C library functions an isolated app may use (sdk/include-app/libc). Everything else is cfw_*.
+APP_LIBC = '''memcpy memmove memset memchr memcmp strlen strcmp strncmp strcpy strncpy strcat strncat strchr strrchr
+strstr malloc calloc realloc free abort abs atoi strtol strtoul strtod qsort snprintf vsnprintf sscanf
+fabs floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 pow fmod'''.split()
+
+
+def build_app_host(t, sdk, b):
+    """cicfw-app: process of the type=app plugins. LVGL is linked in, like in the working renderers."""
+    from fetch_lvgl import prepare
+    dep, sources = prepare()
+    out = b / 'app'
+    out.mkdir(exist_ok=True)
+    flags = ['-m4', '-ml', '-Os', '-std=gnu99', '-Wall', '-D_QNX_SOURCE', '-DLV_CONF_INCLUDE_SIMPLE',
+             '-I' + str(sdk / 'include'), '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'src'), '-I' + str(dep)]
+    headers = b''.join(p.read_bytes() for p in sorted((sdk / 'include').rglob('*.h')))
+    key = hashlib.sha256(headers + ' '.join(flags).encode()).digest()
+    objects, todo = [], []
+    for i, source in enumerate(sources):  # LVGL does not change: reuse its objects
+        obj = out / f'{i:03d}_{source.stem}_{hashlib.sha256(key + source.read_bytes()).hexdigest()[:16]}.o'
+        if not obj.exists():
+            todo.append((source, obj))
+        objects.append(obj)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda x: t.run('ntosh-gcc-3.3.5', [*flags, '-c', x[0], '-o', x[1]]), todo))
+    for name in ('src/app/host.c', 'src/ui/ui.c', 'src/diag/client.c', 'src/diag/moip.c'):
+        obj = out / (Path(name).stem + '.o')
+        t.run('ntosh-gcc-3.3.5', [*flags, '-c', ROOT / name, '-o', obj])
+        objects.append(obj)
+    contract = out / 'contract.o'
+    t.run('ntosh-gcc-3.3.5', [*flags, '-c', ROOT / 'src/lvgl/contract.c', '-o', contract])
+    binary = b / 'cicfw-app'
+    t.run('ntosh-gcc-3.3.5', ['-m4', '-ml', '-Wl,-E', *[p.relative_to(ROOT).as_posix() for p in [*objects, contract]],
+                              '-lsocket', '-lm', '-o', binary])
+    t.run('ntosh-strip', [binary])
+    elf = check_elf.Elf(binary)
+    symbols = elf.symbols()
+    own = sorted(n for n, s in symbols.items() if s[2] and n.startswith(('cfw_', 'cicfw_ui_', 'cicfw_lvgl_', 'lv_', '_lv_')))
+    libc = check_elf.Elf(t.libc).symbols()
+    libm = check_elf.Elf(t.target / 'shle/lib/libm.so.2').symbols()
+    missing = [n for n in APP_LIBC if not any(lib.get(n, (0, 0, 0))[2] for lib in (libc, libm))]
+    if missing or set(elf.needed()) != {'libc.so.2', 'libm.so.2', 'libsocket.so.2'}:  # libm: for the apps
+        raise ValueError(f'cicfw-app: missing {missing}, needs {elf.needed()}')
+    import re
+    declared = set(re.findall(r'\b(cfw_\w+)\(', (ROOT / 'include/cicfw/app.h').read_text(encoding='utf-8'))) - {'cfw_app_query'}
+    if declared - set(own):
+        raise ValueError('cicfw-app does not export: ' + ', '.join(sorted(declared - set(own))))
+    listing = sdk / 'lib/app/symbols.txt'
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    listing.write_text('\n'.join([*own, *sorted(APP_LIBC)]) + '\n', encoding='ascii', newline='\n')
+    return binary
 
 
 def main():
@@ -341,6 +395,7 @@ def main():
     diagd = b / 'cfwdiagd'
     t.run('ntosh-gcc-3.3.5', ['-m4', '-ml', *diag_objs, '-lsocket', '-o', diagd])
     t.run('ntosh-strip', [diagd])
+    app_host = build_app_host(t, lvgl_sdk, b)
     pkg = out / 'pkg'
     if pkg.exists():
         shutil.rmtree(pkg)
@@ -361,6 +416,7 @@ def main():
         raise ValueError('slot.manifest must load CFW.so')
     shutil.copyfile(rt_so, hdd / 'runtime.so')
     shutil.copyfile(diagd, hdd / 'cfwdiagd')
+    shutil.copyfile(app_host, hdd / 'cicfw-app')
     shutil.copyfile(gfx_so,hdd / 'libcicfw-gfx.so')
     shutil.copyfile(gfx_so,lvgl_sdk / 'lib/sh4/libcicfw-gfx.so')
     shutil.copyfile(lvgl_sdk / 'LVGL-LICENCE.txt', hdd / 'LVGL-LICENCE.txt')

@@ -15,6 +15,7 @@
 #include "runtime/camguard.h"
 #include "runtime/focus.h"
 #include "runtime/notice.h"
+#include "app/supervisor.h"
 
 #include <dlfcn.h>
 #include <sys/sysmgr.h>
@@ -32,14 +33,15 @@ int spawnl(int mode, const char *path, const char *arg0, ...);
 
 #define CF_ROOT   "/mnt/hbdebug/cicfw"
 #define CF_APPS   CF_ROOT "/apps"
+#define CF_APP_HOST CF_ROOT "/cicfw-app"
 #define CF_PKG    CF_ROOT "/pkg.sh"
 #define CF_STATUS CF_ROOT "/pkg.status"
 #define CF_LOCK   CF_ROOT "/pkg.lock"
 #define CF_AUTO_FAIL CF_ROOT "/autostart.fail" /* arranques con autostart sin llegar a estable */
 #define CF_AUTO_MAX       2u      /* tantos seguidos -> autostart desactivado */
 #define CF_AUTO_STABLE_MS 120000u /* 2 min sin reinicio = arranque estable */
-#define CF_FRAMEWORK_ABI 4u /* 4: shared plugin logging and child capture */
-#define CF_VERSION_TEXT "CFW 0.9.8"
+#define CF_FRAMEWORK_ABI 5u /* 4: shared plugin logging and child capture; 5: type=app */
+#define CF_VERSION_TEXT "CFW 0.10.0"
 
 static const char *const kUsbRoots[] = { "/fs/usb0/plugins", "/fs/usb1/plugins" };
 /* Archivo vacío en la raíz del USB: no arrancar módulos native al encender. */
@@ -391,11 +393,18 @@ static void sync_data(void)
     if (cf_hmi_subscribe(mask) && mask) rlog("data subscriptions unavailable", 0);
 }
 
+static int open_module(const CfEntry *e)
+{
+    if (e->p.type == CF_TYPE_APP)
+        return cf_mod_open_app(e->p.id, e->dir, e->p.name, e->p.autostart, cf_app_module);
+    return cf_mod_open(e->p.id, e->dir, e->p.entry);
+}
+
 static void autostart(void)
 {
     unsigned i, want = 0, tries;
     for (i = 0; i < (unsigned)g_menu.ninstalled; ++i)
-        if (g_inst[i].p.type == CF_TYPE_NATIVE && g_inst[i].p.autostart)
+        if (g_inst[i].p.type != CF_TYPE_EXEC && g_inst[i].p.autostart)
             ++want;
     if (!want)
         return;
@@ -413,9 +422,9 @@ static void autostart(void)
     write_count(CF_AUTO_FAIL, tries + 1);
     for (i = 0; i < (unsigned)g_menu.ninstalled; ++i) {
         const CfEntry *e = &g_inst[i];
-        if (e->p.type == CF_TYPE_NATIVE && e->p.autostart &&
+        if (e->p.type != CF_TYPE_EXEC && e->p.autostart &&
             e->p.min_framework <= CF_FRAMEWORK_ABI) {
-            int s = cf_mod_open(e->p.id, e->dir, e->p.entry);
+            int s = open_module(e);
             if (s >= 0) cf_mod_language(s, language);
             rlog(s >= 0 ? "autostart ok" : "autostart error", e->p.id);
         }
@@ -555,7 +564,7 @@ static int running_slot(const char *id)
 
 static void open_native(const CfEntry *e)
 {
-    int s = cf_mod_open(e->p.id, e->dir, e->p.entry);
+    int s = open_module(e);
     if (s == CF_MOD_ERR_RESTART) {
         msg("reinicio pendiente: ", e->p.name);
     } else if (s == CF_MOD_ERR_ABI) {
@@ -583,7 +592,7 @@ static void open_app(const CfEntry *e)
         "exec /bin/sh -c \"$1\" </dev/null >> \"$3\" 2>&1; fi; "
         "exec /bin/sh -c \"$1\" </dev/null >/dev/null 2>&1";
     int pid, i;
-    if (e->p.type == CF_TYPE_NATIVE) {
+    if (e->p.type != CF_TYPE_EXEC) {
         open_native(e);
         return;
     }
@@ -945,11 +954,35 @@ static void mod_log(const char *a, const char *b)
  * Consumer runs via the same framework Runnable mechanism as menu polling. */
 static void requests_poll(void)
 {
-    unsigned mask=cf_requests_take();
+    unsigned mask=cf_requests_take(), turns=cf_turns_take(), slot, synced;
     if (mask) {
         rt_lock();
         if (g_full>=0 && (mask&(1u<<(unsigned)g_full))) mod_leave(g_full);
         rt_unlock();
+    }
+    synced = turns != 0;
+    for (slot = 0; turns; ++slot, turns >>= 1) {
+        int shown;
+        if (!(turns & 1u)) continue;
+        rt_lock();
+        shown = g_menu.page == CF_PAGE_MODULE && g_cur == (int)slot;
+        g_page_callback = 1; /* BMW templates allowed, as in a select */
+        cf_mod_event((int)slot, CF_MOD_EV_TURN, shown, 0);
+        g_page_callback = 0;
+        if (shown)
+            render();
+        rt_unlock();
+    }
+    if (synced) { /* an app says which values of the car it uses once it has started */
+        static unsigned last;
+        unsigned now_mask;
+        rt_lock();
+        now_mask = cf_mod_data_mask();
+        rt_unlock();
+        if (now_mask != last) {
+            last = now_mask;
+            sync_data();
+        }
     }
     cf_notice_poll(mono_ms());
     if (cf_requests_active()) cf_hmi_post(requests_poll,100u);
@@ -1002,6 +1035,13 @@ static CicFwStatus rt_attach(void *context, void *native_app)
         else
             cf_requests_stop();
         cf_mod_set_env(&env);
+    }
+    {
+        CfAppEnv apps;
+        apps.host_path = CF_APP_HOST;
+        apps.spawn = cf_log_spawn_app;
+        apps.turn = cf_request_turn;
+        cf_app_set_env(&apps);
     }
 #ifdef CF_ROUTES
     route_count = 1;

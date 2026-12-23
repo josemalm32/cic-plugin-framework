@@ -54,6 +54,11 @@ int cf_mod_find(const char *id);
 /* Carga (si hace falta) e inicia el módulo id desde dir/lib. Índice o CF_MOD_ERR_*. */
 int cf_mod_open(const char *id, const char *dir, const char *lib);
 
+/* Same for a built-in module of the runtime (type=app). describe gives its descriptor. Nothing of
+ * the app is mapped here, so another dir (an update) replaces the running one at once. */
+typedef const CicFwModuleV1 *(*CfDescribe)(int slot, const char *id, const char *name, int autostart);
+int cf_mod_open_app(const char *id, const char *dir, const char *name, int autostart, CfDescribe describe);
+
 /* Acceso directo sin salida adicional. Las listas vacías conservan una salida. */
 int cf_mod_rows_for_route(int s, char rows[][CF_ROW_MAX], int max, int direct);
 int cf_mod_rows(int slot, char rows[][CF_ROW_MAX], int max);

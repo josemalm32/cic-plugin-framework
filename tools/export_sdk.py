@@ -44,7 +44,7 @@ def export():
     if old.exists():
         for name in json.loads(old.read_text(encoding='utf-8'))['files']:
             rel=PurePosixPath(name)
-            if rel.parts[0] in ('docs','templates','tools') or name in ('AGENTS.md','cfw.py'):
+            if rel.parts[0] in ('docs','templates','tools','include-app','toolchain') or name in ('AGENTS.md','cfw.py'):
                 path=sdk.joinpath(*rel.parts)
                 if not path.resolve().is_relative_to(sdk.resolve()):raise ValueError('Unsafe old SDK path')
                 if not (assets/rel).is_file() and path.is_file():path.unlink()
@@ -53,7 +53,8 @@ def export():
         shutil.copyfile(path,target)
     required=('cfw.py','AGENTS.md','include/cicfw/ui.h','lib/sh4/libcicfw-ui.so.1',
               'lib/sh4/libcicfw-lvgl8.so.1','lib/sh4/libcicfw-gfx.so',
-              'templates/graphical/app.c','templates/graphical/AGENTS.md')
+              'templates/graphical/app.c','templates/graphical/AGENTS.md','include/cicfw/app.h',
+              'lib/app/symbols.txt','templates/app/app.c','include-app/libc/string.h','toolchain/Dockerfile')
     for name in required:
         if not (sdk/name).is_file():raise ValueError('Incomplete SDK: '+name)
     revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()

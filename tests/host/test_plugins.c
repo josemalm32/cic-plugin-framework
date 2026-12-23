@@ -51,6 +51,9 @@ static void test_ini(void)
     CHECK(parse("[plugin]\nid=a\nname=b\nversion=1\ntype=native\nlib=a.so\nautostart=1\n", &p) == CF_INI_OK && p.autostart == 1);
     CHECK(parse("[plugin]\nid=a\nname=b\nversion=1\ntype=native\nlib=a.so\n", &p) == CF_INI_OK && p.autostart == 0);
     CHECK(parse("[plugin]\nid=a\nname=b\nversion=1\ntype=native\nlib=a.so\nautostart=si\n", &p) == CF_INI_BAD_AUTOSTART);
+    /* Isolated app: the library name is fixed */
+    CHECK(parse("[plugin]\nid=a\nname=b\nversion=1\ntype=app\nautostart=1\n", &p) == CF_INI_OK);
+    CHECK(p.type == CF_TYPE_APP && strcmp(p.entry, "app.so") == 0 && p.autostart == 1);
     CHECK(parse("[plugin]\nid=a\nname=b\nversion=1\nexec=x\nautostart=1\n", &p) == CF_INI_BAD_AUTOSTART);
     CHECK(parse("[plugin]\nid=a\nname=b\nversion=1\nexec=x\nautostart=0\n", &p) == CF_INI_OK);
     CHECK(parse("[other]\nid=a\n[plugin]\nid=a\nname=b\nversion=1\nexec=x\n", &p) == CF_INI_OK);

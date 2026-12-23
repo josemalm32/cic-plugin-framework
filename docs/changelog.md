@@ -4,6 +4,14 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.10.0 — isolated apps
+
+- `type=app`: an app in C built with a free GCC, without the QNX toolchain, that CFW runs in its own process. A crash or a hang
+  ends that app only. Contract [`app.h`](../include/cicfw/app.h) V1, host `cicfw-app`, framework ABI 5.
+  See [isolated apps](develop/apps.md).
+- SDK: `cfw.py new --kind app`, compiler image in `toolchain/`, template and list of available functions.
+- `exec` and `native` apps do not change and do not need a rebuild.
+
 ## 0.9.8 — fixed notices
 
 - `hmi_notice` with `CICFW_NOTICE_FIXED`: a text that stays in the BMW message line and is updated in place, capability

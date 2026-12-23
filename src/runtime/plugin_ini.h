@@ -12,6 +12,7 @@
 
 #define CF_TYPE_EXEC   0
 #define CF_TYPE_NATIVE 1
+#define CF_TYPE_APP    2 /* app.so in its own process (include/cicfw/app.h) */
 
 /* Resultado de cf_ini_parse. */
 #define CF_INI_OK           0
@@ -31,9 +32,9 @@ typedef struct CfPlugin {
     char name[CF_NAME_MAX];
     char version[CF_VERSION_MAX];
     int type;                  /* CF_TYPE_* */
-    char entry[CF_CMD_MAX];    /* exec= o lib= según type */
+    char entry[CF_CMD_MAX];    /* exec= o lib= según type; app: app.so */
     unsigned min_framework;    /* 0 si no se indica */
-    int autostart;             /* native: cargar al arrancar HmiMain (autostart=1) */
+    int autostart;             /* native y app: cargar al arrancar HmiMain (autostart=1) */
 } CfPlugin;
 
 /* Analiza len bytes (no necesita terminador). Rellena out solo si devuelve CF_INI_OK. */

@@ -181,16 +181,20 @@ int cf_ini_parse(const char *buf, unsigned len, CfPlugin *out)
         p.type = CF_TYPE_EXEC;
     else if (seq(type, slen(type), "native"))
         p.type = CF_TYPE_NATIVE;
+    else if (seq(type, slen(type), "app"))
+        p.type = CF_TYPE_APP;
     else
         return CF_INI_BAD_TYPE;
     if (p.type == CF_TYPE_EXEC) {
         if (has_exec != 1)
             return CF_INI_NO_ENTRY;
         if (p.autostart)
-            return CF_INI_BAD_AUTOSTART; /* solo native */
+            return CF_INI_BAD_AUTOSTART; /* solo native y app */
         if (!entry_valid(exec))
             return CF_INI_BAD_ENTRY;
         put(p.entry, sizeof p.entry, exec, slen(exec));
+    } else if (p.type == CF_TYPE_APP) {
+        put(p.entry, sizeof p.entry, "app.so", 6);
     } else {
         if (has_lib != 1)
             return CF_INI_NO_ENTRY;

@@ -80,7 +80,7 @@ def main() -> int:
         rc = 1
     if subprocess.call([sys.executable, str(ROOT / 'tests/host/test_lvgl_sdk.py')]) != 0:
         rc = 1
-    for name in ('test_sdk_export.py','test_agent_sdk.py','test_agent_sdk_lifecycle.py','test_sdk_docs.py'):
+    for name in ('test_sdk_export.py','test_agent_sdk.py','test_agent_sdk_lifecycle.py','test_sdk_docs.py','test_app_abi.py','test_app_isolation.py'):
         if subprocess.call([sys.executable,str(ROOT/'tests/host'/name)]) != 0:rc=1
     sdk=ROOT/'out/sdk';platform='windows' if os.name=='nt' else 'linux'
     lib=sdk/'lib'/platform

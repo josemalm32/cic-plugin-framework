@@ -78,7 +78,7 @@ def build(host=False):
     config = (ROOT / 'src/lvgl/lv_conf.h').read_bytes().replace(b'\r\n', b'\n')
     (inc / 'lv_conf.h').write_bytes(config)
     (inc / 'cicfw').mkdir(exist_ok=True)
-    for name in ('module.h', 'gfx.h', 'lvgl.h'):
+    for name in ('module.h', 'gfx.h', 'lvgl.h', 'app.h'):
         (inc/'cicfw'/name).write_bytes((ROOT/'include/cicfw'/name).read_bytes().replace(b'\r\n',b'\n'))
     contract = 'cfw-lvgl8-1:' + hashlib.sha256(
         LOCK['commit'].encode() + (inc / 'lv_conf.h').read_bytes()).hexdigest()

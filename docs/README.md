@@ -11,7 +11,8 @@
 
 | Document | What you find |
 |---|---|
-| [Writing a plugin](develop/plugins.md) | `plugin.ini`, `exec` and `native` apps, module API, autostart, HDD layout |
+| [Writing a plugin](develop/plugins.md) | `plugin.ini`, `exec`, `native` and `app` types, module API, autostart, HDD layout |
+| [Isolated apps](develop/apps.md) | `app` type: C with a free compiler, one process per app |
 | [BMW menu entries](develop/menu-entries.md) | choosing a section, how entries are generated and shared |
 | [BMW page](develop/bmw-page.md) | native BMW screens from a module (`hmi_page`, list screen, Options menu, popup) |
 | [HMI data](develop/hmi-data.md) | background subscriptions to BMW data models |

@@ -7,6 +7,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
+#include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <string.h>
@@ -153,23 +155,41 @@ void cf_log(const char *id, const char *event, const char *detail)
     pthread_mutex_unlock(&queue_lock);
 }
 
-int cf_log_spawn(const char *id, const char *path, char *const argv[])
+static int spawn_with_log(const char *id, const char *path, char *const argv[], int in, int out,
+                          int count, const struct inheritance *how)
 {
     pid_t pid;
-    int saved, fd_map[3], fd, capture;
+    int saved, fd_map[4], fd, capture;
     pthread_mutex_lock(&queue_lock);
     capture = enabled;
     pthread_mutex_unlock(&queue_lock);
     fd = capture ? log_open(id) : open("/dev/null", O_WRONLY | O_CLOEXEC);
     if (fd < 0)
         return -1;
-    fd_map[STDIN_FILENO] = SPAWN_FDCLOSED;
+    fd_map[STDIN_FILENO] = in;
     fd_map[STDOUT_FILENO] = fd;
     fd_map[STDERR_FILENO] = fd;
-    pid = spawn(path, 3, fd_map, NULL, argv, NULL);
+    fd_map[3] = out;
+    pid = spawn(path, count, fd_map, how, argv, NULL);
     saved = errno;
     close(fd);
     if (pid < 0)
         errno = saved;
     return (int)pid;
+}
+
+int cf_log_spawn(const char *id, const char *path, char *const argv[])
+{
+    return spawn_with_log(id, path, argv, SPAWN_FDCLOSED, SPAWN_FDCLOSED, 3, NULL);
+}
+
+int cf_log_spawn_app(const char *id, const char *path, char *const argv[], int in, int out)
+{
+    struct inheritance how;
+    memset(&how, 0, sizeof how);
+    how.flags = SPAWN_EXPLICIT_SCHED | SPAWN_SETSIGMASK;
+    how.policy = SCHED_RR;
+    how.param.sched_priority = 10; /* HmiMain runs at 11 */
+    sigemptyset(&how.sigmask);
+    return spawn_with_log(id, path, argv, in, out, 4, &how);
 }

@@ -262,7 +262,7 @@ CfCmd cf_menu_direct(const CfMenu *m)
     for (i = 0; i < m->ninstalled; ++i) {
         if (strcmp(m->installed[i].p.id, m->target)) continue;
         if (cf_menu_needs_fw(m, i)) c.kind = CF_CMD_NEEDS_FW;
-        else if (m->installed[i].p.type == CF_TYPE_NATIVE) c.kind = CF_CMD_OPEN;
+        else if (m->installed[i].p.type != CF_TYPE_EXEC) c.kind = CF_CMD_OPEN;
         if (c.kind != CF_CMD_NONE) c.index = i;
         break;
     }
