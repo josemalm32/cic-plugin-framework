@@ -15,7 +15,8 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
   when a loaded native app or the title or section of an entry changes. See [menu entries](develop/menu-entries.md).
 - An app keeps its entry number when others are installed or removed.
 - Logs: every `cfw_log` line carries the time, a log of 1 MB is renamed to `plugin.log.1`, and the Logging switch reaches running
-  isolated apps. An app also starts when its log cannot be written.
+  isolated apps. An app also starts when its log cannot be written. All the logs together take at most 5% of the disk; the previous and oldest
+  are emptied first.
 
 ## 0.9.8 — fixed notices
 

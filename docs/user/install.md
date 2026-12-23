@@ -70,7 +70,8 @@ CFW logs to `/mnt/hbdebug/cicfw/logs/` when **Settings > CFW > Logging** is on:
 - `<app id>/plugin.log` for each app (including the output of its processes).
 
 The switch also applies to apps that are running. An app log that reaches 1 MB is renamed to `plugin.log.1`, which replaces the
-earlier one, and a new log starts.
+earlier one, and a new log starts. All the logs together take at most 5% of the disk: every minute CFW empties the previous logs and then the oldest
+ones until the rest fit.
 
 To collect them, put an empty `CFW/logs_only` on the stick and insert it: the logs are copied to `CFWLOGS/` and nothing else
 happens. Archive `CFWLOGS/` before the next export, which reuses the same names. Logs can contain personal data.

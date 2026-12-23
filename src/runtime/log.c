@@ -3,6 +3,7 @@
 #endif
 #include "runtime/log.h"
 #include "runtime/logfile.h"
+#include "runtime/logquota.h"
 #include "runtime/catalog.h"
 
 #include <errno.h>
@@ -14,11 +15,14 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 
 
 #define LOG_QUEUE_SIZE 64
+#define LOG_DISK_SHARE 20.0 /* all the logs together: 1/20 = 5% of the disk */
+#define LOG_CHECK_S 60
 
 static struct LogRecord {
     char id[CF_ID_MAX];
@@ -73,16 +77,37 @@ static void append(const char *id, const char *text)
     }
 }
 
+static void quota(void)
+{
+    struct statvfs disk;
+    if (statvfs(CF_LOG_ROOT, &disk) == 0 && disk.f_blocks)
+        cf_log_quota(CF_LOG_ROOT, (unsigned long)((double)disk.f_blocks * disk.f_frsize / 1024.0 / LOG_DISK_SHARE));
+}
+
 /* The runtime and its logger stay mapped for the lifetime of HmiMain. */
 static void *writer(void *unused)
 {
+    struct timespec now, until;
+    time_t checked = 0;
     (void)unused;
     for (;;) {
         struct LogRecord record;
         unsigned lost;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if (!checked || now.tv_sec - checked >= LOG_CHECK_S) {
+            quota();
+            checked = now.tv_sec ? now.tv_sec : 1;
+        }
         pthread_mutex_lock(&queue_lock);
-        while (count == 0)
-            pthread_cond_wait(&available, &queue_lock);
+        if (count == 0) { /* apps write to their files by themselves: look now and then */
+            clock_gettime(CLOCK_REALTIME, &until);
+            until.tv_sec += LOG_CHECK_S;
+            pthread_cond_timedwait(&available, &queue_lock, &until);
+        }
+        if (count == 0) {
+            pthread_mutex_unlock(&queue_lock);
+            continue;
+        }
         record = queue[head];
         head = (head + 1) % LOG_QUEUE_SIZE;
         --count;

@@ -34,7 +34,7 @@ PROVIDERS = {
 }
 RUNTIME_SOURCES = ['src/runtime/runtime.c', 'src/runtime/cic_hmi.c', 'src/runtime/menu.c',
                    'src/runtime/catalog.c', 'src/runtime/plugin_ini.c', 'src/runtime/modules.c',
-                   'src/runtime/requests.c', 'src/runtime/log.c', 'src/runtime/camguard.c', 'src/runtime/focus.c',
+                   'src/runtime/requests.c', 'src/runtime/log.c', 'src/runtime/logquota.c', 'src/runtime/camguard.c', 'src/runtime/focus.c',
                    'src/runtime/notice.c', 'src/runtime/notice_hmi.c', 'src/app/supervisor.c']
 CFLAGS = ['-m4', '-ml', '-fPIC', '-Os', '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'src')]
 CXXFLAGS = CFLAGS + ['-fno-exceptions', '-fno-rtti', '-fcheck-new']

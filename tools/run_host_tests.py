@@ -11,6 +11,7 @@ OUT = ROOT / "out" / "host"
 TESTS = {
     "test_input": ["tests/host/test_input.c", "src/runtime/input.c"],
     "test_requests": ["tests/host/test_requests.c", "src/runtime/requests.c"],
+    "test_logquota": ["tests/host/test_logquota.c", "src/runtime/logquota.c"],
     "test_focus": ["tests/host/test_focus.c", "src/runtime/focus.c"],
     "test_camguard": ["tests/host/test_camguard.c", "src/runtime/camguard.c"],
     "test_input_map": ["tests/host/test_input_map.c", "src/bootstrap/input_map.c", "src/runtime/input.c"],

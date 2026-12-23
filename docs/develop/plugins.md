@@ -124,6 +124,7 @@ Safeguards against a restart loop from a broken module:
   data/<id>/                  persistent storage, independent of versions
   logs/framework.log
   logs/<id>/plugin.log        plugin.log.1 is the previous one: a log is renamed when it reaches 1 MB
+                              all of logs/: at most 5% of the disk; .1 files, then the oldest, are emptied
 ```
 
 The folder name must equal `id` and `active` must equal `version`; an inconsistent installation is discarded by the catalog.
