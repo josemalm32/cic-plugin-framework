@@ -136,6 +136,11 @@ typedef struct CicFwHmiPopupV1 {
  * ms: 2000 to 20000. style: 0 to CICFW_NOTICE_STYLE_MAX, one of the car's three icons. */
 #define CICFW_HOST_CAP_HMI_NOTICE 64u
 #define CICFW_NOTICE_STYLE_MAX 2u
+/* CFW 0.9.8. ms = CICFW_NOTICE_FIXED: the text stays until the next fixed text, which replaces it
+ * in place, or until an empty one removes it. There is one fixed text for all modules. Normal
+ * notices and messages of the car go over it and it comes back afterwards. */
+#define CICFW_HOST_CAP_HMI_NOTICE_FIXED 128u
+#define CICFW_NOTICE_FIXED 0xffffffffu
 typedef struct CicFwNoticeV1 {
     uint32_t struct_size;
     const char *text; /* UTF-8, up to 63 characters */

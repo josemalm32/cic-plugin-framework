@@ -165,6 +165,12 @@ if (HAS(h, hmi_notice, CICFW_HOST_CAP_HMI_NOTICE)) h->hmi_notice(h->ctx, &n);
 Up to four notices wait their turn and the same text waits only once. A message of the car has priority: a notice waits
 until it is gone, and is dropped from the screen without touching it if one arrives.
 
+**Fixed text (0.9.8).** With `ms = CICFW_NOTICE_FIXED` the text stays. Another fixed text replaces it in place, at most once
+per second, and an empty one removes it. All modules share one fixed text. Notices and messages of the car go over it and it
+comes back afterwards. Capability `CICFW_HOST_CAP_HMI_NOTICE_FIXED`. Remove the text in `shutdown`.
+
+The line belongs to the main menu of the CIC: HmiMain hides it when the menu is left and restores it on return.
+
 ## Flow from a press to the page
 
 1. A selection in the list arrives through action 111; the runtime extracts the row and calls `select`.

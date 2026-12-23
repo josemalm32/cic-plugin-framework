@@ -4,6 +4,11 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.9.8 — fixed notices
+
+- `hmi_notice` with `CICFW_NOTICE_FIXED`: a text that stays in the BMW message line and is updated in place, capability
+  `CICFW_HOST_CAP_HMI_NOTICE_FIXED`. Notices and messages of the car go over it and it comes back afterwards.
+
 ## 0.9.7 — shared diagnosis and BMW notices
 
 - Shared diagnosis service `cfwdiagd` and its client `diagc.h`: several apps ask the ECUs at the same time through a single

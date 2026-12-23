@@ -82,7 +82,7 @@ static void on_hmi(void *object, int id, void *run)
             memcpy(message.text, n.text, sizeof message.text);
             ((void (*)(void *, int, const unsigned *, const unsigned short **))build->show)(controller, 1, &icon, &text);
             *shown = CF_NOTICE_OURS;
-            cf_log(0, "notice", "shown");
+            if (n.ms != CICFW_NOTICE_FIXED) cf_log(0, "notice", "shown");
         } else if (act == CF_NOTICE_HIDE)
             ((void (*)(void))build->hide)();
     }
