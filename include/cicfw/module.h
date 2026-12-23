@@ -131,6 +131,17 @@ typedef struct CicFwHmiPopupV1 {
     const char *title, *text, *yes, *no;
 } CicFwHmiPopupV1;
 
+/* CFW 0.9.7. Short message in the line of BMW's Check Control messages. The text is copied.
+ * A message of the car always has priority: the notice waits for it and never hides it.
+ * ms: 2000 to 20000. style: 0 to CICFW_NOTICE_STYLE_MAX, one of the car's three icons. */
+#define CICFW_HOST_CAP_HMI_NOTICE 64u
+#define CICFW_NOTICE_STYLE_MAX 2u
+typedef struct CicFwNoticeV1 {
+    uint32_t struct_size;
+    const char *text; /* UTF-8, up to 63 characters */
+    uint32_t ms, style;
+} CicFwNoticeV1;
+
 typedef struct CicFwHostV1 {
     uint32_t abi_major;
     uint32_t struct_size;
@@ -166,6 +177,9 @@ typedef struct CicFwHostV1 {
     int (*hmi_screen)(void *ctx, const CicFwHmiScreenV1 *screen);
     int (*hmi_options)(void *ctx, const CicFwHmiOptionsV1 *options);
     int (*hmi_popup)(void *ctx, const CicFwHmiPopupV1 *popup);
+    /* 0.9.7, additive, capability CICFW_HOST_CAP_HMI_NOTICE. Any thread, also with the
+     * module off screen. 0 queued, -1 unavailable, invalid or queue full. */
+    int (*hmi_notice)(void *ctx, const CicFwNoticeV1 *notice);
 } CicFwHostV1;
 
 /*

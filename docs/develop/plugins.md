@@ -113,6 +113,7 @@ Safeguards against a restart loop from a broken module:
   runtime.so
   libcicfw-gfx.so  libcicfw-lvgl8.so.1  libcicfw-ui.so.1  LVGL-LICENCE.txt
   pkg.sh                      installer driver (separate process)
+  cfwdiagd                    shared diagnosis service, started on demand
   routes.ini                  Rnn=<plugin id>, written with the menu entries
   entries/Rnn.xml             XML of each BMW app entry
   pkg.status  pkg.lock        last operation state and lock

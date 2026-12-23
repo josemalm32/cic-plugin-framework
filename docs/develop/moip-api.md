@@ -21,6 +21,38 @@ touched (see [Allowlist](#allowlist)).
 | Dependencies | libc and sockets only; builds on SH4, Linux and Windows |
 | Export | static C source. Not yet exported in `runtime.so` or the SDK zip |
 
+## Shared service
+
+A MOIP session serves one client. When more than one app may ask, use the shared service: `cfwdiagd`, installed by CFW in
+`/mnt/hbdebug/cicfw/`, owns the only session and apps talk to it on loopback. Header:
+[`include/cicfw/diagc.h`](../../include/cicfw/diagc.h). Compile `src/diag/client.c` and `src/diag/moip.c` into the app.
+
+```c
+static const unsigned char coolant[] = {0x2c, 0x10, 0x00, 0x05};
+CicFwDiagClient c;
+CicFwDiagStep step = {coolant, sizeof coolant};
+CicFwDiagReply r;
+cicfw_diagc_init(&c);
+if (cicfw_diagc_query(&c, 0x12, &step, 1, 2000, 1500, &r) == 0)
+    use(r.bytes, r.size, r.age_ms);   /* at most 2 s old */
+cicfw_diagc_close(&c);
+```
+
+| Topic | Behaviour |
+|---|---|
+| Start and end | the first client starts the process; it ends after 60 s without clients |
+| Session | tester `FA` first, so it does not disturb apps with their own `F7` session; released after 15 s without requests |
+| Queue | one request to the car at a time, in order of arrival |
+| Equal requests | clients asking the same while it waits or runs get the same answer |
+| Stored answers | returned when younger than `max_age_ms`; `cached` and `age_ms` tell it. `0` always asks the car |
+| Failures | a timeout or a lost session is reported as such, never replaced by an old value. A silent ECU is not asked the same again for 2 s |
+| Sequences | up to three steps run with nothing in between, e.g. define a dynamic block and read it |
+| Never shared | tester present, clear, and a lone read of a dynamic block (`21 F0..FF`, `22 F2xx/F3xx`). A clear empties the stored answers |
+| Allowlist | the same, checked by the client and again by the service |
+| Clients | up to 12 connections |
+
+Results: `0` positive, `1` negative (`nrc`), `2` the ECU did not answer, `-1` refused, cancelled or no service.
+
 ## Which control units answer
 
 Measured on an E90 (2009, N57 engine, CIC HIGH).
@@ -296,5 +328,5 @@ shipped as data: see [N57 Monitor](https://github.com/josemalm32/cic-n57-monitor
 - Static C only: not exported through `runtime.so` or `CFW-sdk.zip`. N57 Monitor ships its own copy of the transport.
 - One request at a time per session; replies are matched by source ECU and tester.
 - `7F xx 78` handling is capped per call by `pending_ms`; a stuck ECU ends as timeout (`2`).
-- Not supported: two clients on the same tester instance, ignition-off wake-up, long sessions.
+- Not supported: two sessions on the same tester instance (use the [shared service](#shared-service)), ignition-off wake-up, long sessions.
 - MOIP tester `F7` and `FA` are shared with BMW services; keep sessions short and close them when done.

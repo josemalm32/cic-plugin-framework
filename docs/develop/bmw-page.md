@@ -145,6 +145,26 @@ Navigation: event 52 (action 51) opens state 50; `popupEvent` 62 opens the popup
 Hidden components use `PluginApp::setProperty` with property 3: a hidden Options entry keeps an empty row in the menu, and
 without that symbol it stays visible with an empty text.
 
+## Notices (0.9.7)
+
+`hmi_notice` shows a short text in the line where BMW shows its Check Control messages. It works from any thread and with
+the module off screen, so a background service can use it. Capability `CICFW_HOST_CAP_HMI_NOTICE`; it is absent on HmiMain
+builds without a row in `src/runtime/notice_hmi.c`.
+
+```c
+CicFwNoticeV1 n = {sizeof n, "Coolant hot: 112 \xc2\xb0""C", 8000, 0};
+if (HAS(h, hmi_notice, CICFW_HOST_CAP_HMI_NOTICE)) h->hmi_notice(h->ctx, &n);
+```
+
+| Field | Meaning |
+|---|---|
+| `text` | UTF-8, up to 63 characters, copied during the call |
+| `ms` | time on screen, 2000 to 20000 |
+| `style` | 0 to 2, one of the three icons of the car's own messages |
+
+Up to four notices wait their turn and the same text waits only once. A message of the car has priority: a notice waits
+until it is gone, and is dropped from the screen without touching it if one arrives.
+
 ## Flow from a press to the page
 
 1. A selection in the list arrives through action 111; the runtime extracts the row and calls `select`.

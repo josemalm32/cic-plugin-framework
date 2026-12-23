@@ -4,6 +4,16 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.9.7 — shared diagnosis and BMW notices
+
+- Shared diagnosis service `cfwdiagd` and its client `diagc.h`: several apps ask the ECUs at the same time through a single
+  MOIP session. Requests are queued, equal requests that are waiting share one answer, and an answer that is recent enough
+  for the client is returned without asking the car. See [MOIP API](develop/moip-api.md#shared-service).
+- `hmi_notice` in the module host, capability `CICFW_HOST_CAP_HMI_NOTICE`: a short message in the line where BMW shows its
+  Check Control messages. Messages of the car always have priority. HmiMain 9283417A, B1107-501-1121A and B1107-501-1123S.
+- `cicfw_moip_open_prefer`: the automatic route with FA tried first.
+- The ABI does not change; apps do not need a rebuild.
+
 ## 0.9.6 — keys and focus on 2009/2010 CICs
 
 - Fullscreen apps open on HmiMain builds without `addHandlerWithMap` (C13 B1009-500-1019C, B1003-500-0947B and other

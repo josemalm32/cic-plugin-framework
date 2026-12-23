@@ -120,8 +120,29 @@ static Inst *inst_of(void *app)
 
 static void input_capabilities(Inst *in)
 {
-    cicfw_loader_dispatch(&in->loader, CICFW_EV_CAPABILITIES, g_input_caps, 0);
+    unsigned caps = g_input_caps;
+#ifdef CF_ROUTES
+    if (in->route.hmi)
+        caps |= CF_CAP_HMI_THREAD;
+#endif
+    cicfw_loader_dispatch(&in->loader, CICFW_EV_CAPABILITIES, caps, 0);
 }
+
+#ifdef CF_ROUTES
+/* HmiMain creates plugins on its HMI thread; later calls arrive on another one. Its
+ * CHmiProcUnit is only found from that thread, so it is taken here, on known builds. */
+static void *hmi_thread()
+{
+    static const unsigned long known[][2] = { /* vtable of CHmiApplicationManager + 8, getter */
+        {0x091e1320UL, 0x08d5c528UL}, {0x091e01b4UL, 0x08d5b544UL}, {0x091e1afcUL, 0x08d5c930UL}
+    };
+    unsigned long vt = (unsigned long)dlsym(dlopen(0, 2), "_ZTV22CHmiApplicationManager") + 8UL;
+    for (unsigned i = 0; i < 3u; ++i)
+        if (known[i][0] == vt)
+            return ((void *(*)())known[i][1])();
+    return 0;
+}
+#endif
 
 static const char *fallback_text(CicFwStatus rc)
 {
@@ -594,6 +615,7 @@ extern "C" void *cf_create(bmw::IDispatcher &dispatcher, const char *name,
     in->route.magic = CF_ROUTE_MAGIC;
     in->route.app = app;
     in->route.target = in->slot;
+    in->route.hmi = hmi_thread();
     cicfw_loader_init(&in->loader, &g_ops, &in->route, app, CICFW_CAP_NONE);
 #else
     cicfw_loader_init(&in->loader, &g_ops, &in->loader, app, CICFW_CAP_NONE);

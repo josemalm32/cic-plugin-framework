@@ -7,4 +7,7 @@ typedef struct CfRoute {
     void *app;
     const char *target; /* @settings = package management, else plugin ID or slot */
     unsigned caps;
+    void *hmi; /* CFW 0.9.7+, only with CF_CAP_HMI_THREAD: CHmiProcUnit of the HMI thread */
 } CfRoute;
+/* Bootstrap to runtime only; never passed on to modules. */
+#define CF_CAP_HMI_THREAD 0x80000000u

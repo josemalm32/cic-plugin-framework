@@ -78,6 +78,11 @@ static int h_popup(void *ctx, const CicFwHmiPopupV1 *popup)
     return g_env.hmi_popup(slot_of(ctx), popup);
 }
 
+static int h_notice(void *ctx, const CicFwNoticeV1 *notice)
+{
+    return g_env.hmi_notice(slot_of(ctx), notice);
+}
+
 static void h_enter(void *ctx)
 {
     if (g_env.enter_fullscreen)
@@ -198,6 +203,7 @@ int cf_mod_open(const char *id, const char *dir, const char *lib)
     d->host.hmi_screen = g_env.hmi_screen ? h_screen : 0;
     d->host.hmi_options = g_env.hmi_options ? h_options : 0;
     d->host.hmi_popup = g_env.hmi_popup ? h_popup : 0;
+    d->host.hmi_notice = g_env.hmi_notice ? h_notice : 0;
     d->host.refresh = h_refresh;
     d->host.enter_fullscreen = h_enter;
     d->host.leave_fullscreen = h_leave;

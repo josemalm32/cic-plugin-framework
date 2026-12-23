@@ -98,6 +98,10 @@ int cicfw_moip_open_as(CicFwMoip *m, unsigned port, unsigned tester, cicfw_u32 d
  * Result as cicfw_moip_open(); -3 = network or registry not ready. */
 int cicfw_moip_open_auto(CicFwMoip *m, unsigned port, unsigned *route, unsigned each_ms,
                          char *note, unsigned note_size);
+/* The same search with FA or F7 (prefer) tried first. Two sessions on one tester instance
+ * disturb each other, so the shared service (diagc.h) uses FA and leaves F7 to the apps. */
+int cicfw_moip_open_prefer(CicFwMoip *m, unsigned port, unsigned prefer, unsigned *route,
+                           unsigned each_ms, char *note, unsigned note_size);
 /* send: 0 sent, -1 refused/I/O. tester must equal the session tester. */
 int cicfw_moip_send(void *ctx, unsigned target, unsigned tester,
                     const unsigned char *req, unsigned size, cicfw_u32 deadline);

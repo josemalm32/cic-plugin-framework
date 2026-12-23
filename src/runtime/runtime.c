@@ -14,6 +14,7 @@
 #include "runtime/language.h"
 #include "runtime/camguard.h"
 #include "runtime/focus.h"
+#include "runtime/notice.h"
 
 #include <dlfcn.h>
 #include <sys/sysmgr.h>
@@ -38,7 +39,7 @@ int spawnl(int mode, const char *path, const char *arg0, ...);
 #define CF_AUTO_MAX       2u      /* tantos seguidos -> autostart desactivado */
 #define CF_AUTO_STABLE_MS 120000u /* 2 min sin reinicio = arranque estable */
 #define CF_FRAMEWORK_ABI 4u /* 4: shared plugin logging and child capture */
-#define CF_VERSION_TEXT "CFW 0.9.6"
+#define CF_VERSION_TEXT "CFW 0.9.7"
 
 static const char *const kUsbRoots[] = { "/fs/usb0/plugins", "/fs/usb1/plugins" };
 /* Archivo vacío en la raíz del USB: no arrancar módulos native al encender. */
@@ -950,6 +951,7 @@ static void requests_poll(void)
         if (g_full>=0 && (mask&(1u<<(unsigned)g_full))) mod_leave(g_full);
         rt_unlock();
     }
+    cf_notice_poll(mono_ms());
     if (cf_requests_active()) cf_hmi_post(requests_poll,100u);
 }
 
@@ -988,6 +990,7 @@ static CicFwStatus rt_attach(void *context, void *native_app)
         env.hmi_screen = mod_screen;
         env.hmi_options = mod_options;
         env.hmi_popup = mod_popup;
+        env.hmi_notice = cf_notice_send;
         env.spawn_logged = cf_log_spawn;
         env.parcel_bytes = cf_hmi_parcel_bytes;
         env.native_app = native_app;
@@ -1119,8 +1122,15 @@ static int32_t rt_dispatch(void *context, uint32_t kind, uint32_t id, const void
 {
     (void)context;
 #ifdef CF_ROUTES
-    if (kind == CICFW_EV_CAPABILITIES)
-        route_of(context)->caps = id;
+    if (kind == CICFW_EV_CAPABILITIES) {
+        CfRoute *r = route_of(context);
+        /* An older bootstrap has no hmi field and does not set the bit. */
+        int notice = (id & CF_CAP_HMI_THREAD) && cf_notice_arm(r->hmi) == 0;
+        id &= ~CF_CAP_HMI_THREAD;
+        if (notice)
+            id |= CICFW_HOST_CAP_HMI_NOTICE;
+        r->caps = id;
+    }
     if (active_route != route_of(context)) return 0;
 #endif
     if (kind == CICFW_EV_CAPABILITIES) {

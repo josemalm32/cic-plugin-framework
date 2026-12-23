@@ -28,6 +28,9 @@ TESTS = {
                      "examples/native-demo/native_demo.c"],
     "test_moip_diag": ["tests/host/test_moip_diag.c", "src/diag/moip.c"],
     "moipq": ["src/diag/moipq.c", "src/diag/moip.c"],
+    "test_notice": ["tests/host/test_notice.c", "src/runtime/notice.c", "src/runtime/cic_hmi.c"],
+    "cfwdiagd": ["src/diag/diagd.c", "src/diag/moip.c"],
+    "diagc_tool": ["tests/host/diagc_tool.c", "src/diag/client.c", "src/diag/moip.c"],
 }
 
 FLAGS = ["-std=c89", "-pedantic", "-Wall", "-Wextra", "-Werror", "-O1",
@@ -47,6 +50,11 @@ def main() -> int:
         libs = ["-lws2_32"] if os.name == "nt" and name in ("test_moip_diag", "moipq") else []
         if name in ("test_moip_diag", "moipq"):
             extra = ["-std=gnu99"] if os.name != "nt" else []
+        if name in ("cfwdiagd", "diagc_tool"):
+            extra = ["-std=gnu99"]
+            libs = ["-lws2_32", "-static"] if os.name == "nt" else ["-lpthread"]
+        if name == "test_notice":
+            extra = ["-Wno-pedantic"]
         if name == "test_gfx_qnx" and os.name == "nt":
             libs = ["-static"]  # clock_gettime: no winpthread DLL in PATH
         cmd = ["gcc", *FLAGS, *extra, *[str(ROOT / s) for s in srcs], "-o", str(exe), *libs]
@@ -54,11 +62,13 @@ def main() -> int:
             print(f"BUILD FAIL {name}")
             rc = 1
             continue
-        if name == "moipq":
+        if name in ("moipq", "cfwdiagd", "diagc_tool"):
             continue
         if subprocess.call([str(exe)], cwd=ROOT) != 0:
             rc = 1
     if subprocess.call([sys.executable, str(ROOT / 'tests/host/test_moip_fake.py')]) != 0:
+        rc = 1
+    if subprocess.call([sys.executable, str(ROOT / 'tests/host/test_diagd.py')]) != 0:
         rc = 1
     if subprocess.call([sys.executable, str(ROOT / 'tests/host/test_gfx_tools.py')]) != 0:
         rc = 1

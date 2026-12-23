@@ -33,7 +33,8 @@ PROVIDERS = {
 }
 RUNTIME_SOURCES = ['src/runtime/runtime.c', 'src/runtime/cic_hmi.c', 'src/runtime/menu.c',
                    'src/runtime/catalog.c', 'src/runtime/plugin_ini.c', 'src/runtime/modules.c',
-                   'src/runtime/requests.c', 'src/runtime/log.c', 'src/runtime/camguard.c', 'src/runtime/focus.c']
+                   'src/runtime/requests.c', 'src/runtime/log.c', 'src/runtime/camguard.c', 'src/runtime/focus.c',
+                   'src/runtime/notice.c', 'src/runtime/notice_hmi.c']
 CFLAGS = ['-m4', '-ml', '-fPIC', '-Os', '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'src')]
 CXXFLAGS = CFLAGS + ['-fno-exceptions', '-fno-rtti', '-fcheck-new']
 
@@ -227,6 +228,7 @@ def stage_usb(pkg, cfwtool):
         shutil.copyfile(pkg / 'hdd/cicfw' / n, pay / n)
     shutil.copyfile(ROOT / 'packaging/hdd/slots.sh', pay / 'slots.sh')
     shutil.copyfile(cfwtool, pay / 'cfwtool')
+    shutil.copyfile(pkg / 'hdd/cicfw/cfwdiagd', pay / 'cfwdiagd')
     for p in (pkg / 'slots').iterdir():
         shutil.copyfile(p, pay / p.name)
     # Splash del instalador = binario LVGL (build_gfx.py) en modo --progress.
@@ -256,7 +258,7 @@ def stage_usb(pkg, cfwtool):
         for p in files:
             info = zipfile.ZipInfo(p.relative_to(usb).as_posix())
             info.compress_type = zipfile.ZIP_DEFLATED
-            exe = p.name in ('cfwtool', 'cfwsplash') or p.suffix == '.sh'
+            exe = p.name in ('cfwtool', 'cfwsplash', 'cfwdiagd') or p.suffix == '.sh'
             info.external_attr = (0o100755 if exe else 0o100644) << 16
             z.writestr(info, p.read_bytes())
     print(f'USB: {usb}  zip: {rel}')
@@ -266,7 +268,7 @@ def stage_usb(pkg, cfwtool):
 def check_usb(usb):
     errs = []
     need = ['copie_scr.sh', 'CFW/cfwtool', 'CFW/CFW.so', 'CFW/CFW.xml', 'CFW/CFW.manifest',
-            'CFW/runtime.so', 'CFW/pkg.sh', 'CFW/slots.sh', 'CFW/libcicfw-gfx.so',
+            'CFW/runtime.so', 'CFW/pkg.sh', 'CFW/slots.sh', 'CFW/libcicfw-gfx.so', 'CFW/cfwdiagd',
             'LEEME.TXT', 'CFW/LVGL-LICENCE.txt',
             'CFW/slot.xml', 'CFW/slot.manifest']
     allowed = set(need) | {'CFW/cfwsplash'}
@@ -331,6 +333,14 @@ def main():
     cfwtool = b / 'cfwtool'
     t.run('ntosh-gcc-3.3.5', ['-m4', '-ml', tool_o, '-o', cfwtool])
     t.run('ntosh-strip', [cfwtool])
+    diag_objs = []
+    for n in ('diagd', 'moip'):
+        diag_objs.append(b / (n + '.o'))
+        t.run('ntosh-gcc-3.3.5', ['-m4', '-ml', '-Os', '-std=gnu99', '-Wall', '-D_QNX_SOURCE', '-I' + str(ROOT / 'include'),
+              '-I' + str(ROOT / 'src'), '-c', ROOT / ('src/diag/' + n + '.c'), '-o', diag_objs[-1]])
+    diagd = b / 'cfwdiagd'
+    t.run('ntosh-gcc-3.3.5', ['-m4', '-ml', *diag_objs, '-lsocket', '-o', diagd])
+    t.run('ntosh-strip', [diagd])
     pkg = out / 'pkg'
     if pkg.exists():
         shutil.rmtree(pkg)
@@ -350,6 +360,7 @@ def main():
     if b'Plugins/CFW/CFW.so' not in (slots / 'slot.manifest').read_bytes():
         raise ValueError('slot.manifest must load CFW.so')
     shutil.copyfile(rt_so, hdd / 'runtime.so')
+    shutil.copyfile(diagd, hdd / 'cfwdiagd')
     shutil.copyfile(gfx_so,hdd / 'libcicfw-gfx.so')
     shutil.copyfile(gfx_so,lvgl_sdk / 'lib/sh4/libcicfw-gfx.so')
     shutil.copyfile(lvgl_sdk / 'LVGL-LICENCE.txt', hdd / 'LVGL-LICENCE.txt')

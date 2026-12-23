@@ -392,10 +392,17 @@ static int probe_route(CicFwMoip *m)
 int cicfw_moip_open_auto(CicFwMoip *m, unsigned port, unsigned *route, unsigned each_ms,
                          char *note, unsigned note_size)
 {
+    return cicfw_moip_open_prefer(m, port, CICFW_DIAG_TESTER, route, each_ms, note, note_size);
+}
+
+int cicfw_moip_open_prefer(CicFwMoip *m, unsigned port, unsigned prefer, unsigned *route,
+                           unsigned each_ms, char *note, unsigned note_size)
+{
     Byte candidate[12] = {CICFW_DIAG_TESTER, 0xfa, 0xf4};
     unsigned n = 3, i, j, best = 0, usable = 0, listed = 0;
     int first = 0;
     if (note && note_size) note[0] = 0;
+    if (prefer == 0xfau) { candidate[0] = 0xfa; candidate[1] = CICFW_DIAG_TESTER; }
     if (*route) {
         int rc = open_session(m, port, *route, 0, cicfw_clock_ms() + each_ms);
         if (rc) add_note(note, note_size, "tester %02X open=%d net=%d", *route, rc, m->network);

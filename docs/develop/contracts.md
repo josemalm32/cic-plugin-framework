@@ -67,7 +67,7 @@ Implemented in `include/cicfw/module.h` (V1 since framework ABI 2, extended up t
 C symbol `cicfw_module_query` -> `CicFwModuleV1 {abi_major, struct_size, init,
 shutdown, rows, select, event}`. The runtime provides `CicFwHostV1 {refresh,
 enter_fullscreen, leave_fullscreen, set_message, log, parcel_bytes, dir,
-native_app}` as a prefix. It is followed by capabilities, gfx_library, request_leave_fullscreen, data_dir, spawn_logged, hmi_page, hmi_screen, hmi_options and hmi_popup. Verify struct_size before reading each extension. Details and rules in [plugins](plugins.md), "Types".
+native_app}` as a prefix. It is followed by capabilities, gfx_library, request_leave_fullscreen, data_dir, spawn_logged, hmi_page, hmi_screen, hmi_options, hmi_popup and hmi_notice. Verify struct_size before reading each extension. Details and rules in [plugins](plugins.md), "Types".
 
 ### Logging (framework ABI 4)
 
@@ -176,7 +176,7 @@ are not isolated; only reviewed in-house modules.
 External process communicating over local IPC. The UI module never waits for a diagnostic
 response on the HMI thread. Protocol with version, maximum length and request ID;
 results with monotonic timestamp, status and unit. A timeout invalidates the value.
-A read-only diagnosis transport already exists as a static library: see the [MOIP API](moip-api.md). Exporting it through the runtime or the SDK is not part of V1.
+Diagnosis already works this way: `cfwdiagd` and its client `diagc.h`, see the [MOIP API](moip-api.md#shared-service).
 
 ### SDK3 extension (CFW 0.6)
 
