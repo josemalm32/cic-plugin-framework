@@ -11,7 +11,7 @@ CFW adds one entry to the CIC settings and one entry per installed app in the BM
 
 | Screen | Rows | On press |
 |---|---|---|
-| CFW | `Install and manage apps`, `Logging: On/Off`, `Restart CIC (apply changes)` when a native app was installed or updated since the last boot | open Manage; toggle logging; restart (asks for a second press) |
+| CFW | `Install and manage apps`, `Logging: On/Off`, `Restart CIC (apply changes)` when a change needs it (see [below](#when-a-restart-is-needed)) | open Manage; toggle logging; restart (asks for a second press) |
 | Manage | `+ Name` for each app on the USB that is not installed, then the installed apps (a dot when the USB carries a different version), `« Back` | `+`: install; installed app: Options |
 | Options | `Open <name>`, `Update to <version>` (only with a different version on the USB), `Remove <name>`, `« Back` | open, update, remove, back |
 
@@ -23,7 +23,15 @@ Texts follow the CIC language (Spanish or English).
    the CFW package).
 2. Insert the stick and open **Settings > CFW > Install and manage apps**.
 3. Select `+ Name`. The row shows `Working...` until it finishes.
-4. Restart the CIC when CFW offers it, so the new BMW entry and native code are loaded.
+4. The app appears in its BMW section a few seconds later. The CIC does not restart.
+
+### When a restart is needed
+
+CFW shows `Restart CIC (apply changes)` only when:
+
+- a **native** app that was already open since the last boot was updated or installed again in another version,
+- an update changes the name of the app or its BMW section,
+- a BMW menu entry had to be written to flash, for example because the flash was almost full before.
 
 The [USB installer](install.md#app-updates) updates installed apps by itself when the stick has CFW and a higher app version.
 Without it, updating works the same way from **Options > Update to**. Removing an app keeps only its data folder.
@@ -36,9 +44,9 @@ Each installed app gets its own entry in the BMW section named in its `plugin.in
 
 - A **native** app opens its page directly. iDrive BACK leaves it.
 - An **exec** app (own process, own graphics) shows `Open <name>`; the program starts only when you press it.
-- If the app was removed, the entry shows `Not installed. See Settings > CFW`.
+- The row of a removed app turns grey and disappears the next time the CIC starts.
 
-Entries are refreshed after every install, update or removal. Restart the CIC to see a new entry or a changed title.
+Entries are refreshed after every install, update or removal. A changed title or section is shown after a restart.
 An app can always be opened from **Settings > CFW > Manage > Options > Open**, even without its own entry.
 
 ## Apps that start by themselves

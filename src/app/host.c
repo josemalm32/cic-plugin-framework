@@ -3,6 +3,7 @@
  *   cicfw-app <app dir> <id> <name>
  *   cicfw-app --guard <pid> <ready fd>   restores the BMW screen if that process dies */
 #include "app/wire.h"
+#include "runtime/logfile.h"
 #include "cicfw/app.h"
 #include "cicfw/diagc.h"
 #include "cicfw/gfx.h"
@@ -62,18 +63,74 @@ uint32_t cfw_unix_time(void) { return (uint32_t)time(0); }
 const char *cfw_app_id(void) { return app_id; }
 void cfw_exit(void) { leaving = 2; }
 
+/* The supervisor starts this process with 1 and 2 on the log file of the app (or on /dev/null).
+ * From then on this side follows the Logging setting and the size limit. */
+static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
+static int log_file; /* 1 and 2 are the file at log_path() */
+static unsigned log_bytes;
+
+static void log_path(char *out, size_t cap, const char *name)
+{ snprintf(out, cap, "%s/%s%s", CF_LOG_ROOT, app_id, name); }
+
+static void log_to(int on)
+{
+    char path[256];
+    int fd = -1;
+    if (on) {
+        mkdir(CF_LOG_ROOT, 0755);
+        log_path(path, sizeof path, "");
+        mkdir(path, 0755);
+        log_path(path, sizeof path, "/plugin.log");
+        cf_log_trim(path);
+        fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0644);
+    }
+    log_file = fd >= 0;
+    if (fd < 0) fd = open("/dev/null", O_WRONLY);
+    if (fd < 0) return;
+    dup2(fd, 1);
+    dup2(fd, 2);
+    if (fd > 2) close(fd);
+}
+
+/* 1 = descriptor 2 is the file at log_path(). */
+static int log_same(struct stat *mine)
+{
+    char path[256];
+    struct stat st;
+    log_path(path, sizeof path, "/plugin.log");
+    return !fstat(2, mine) && !stat(path, &st) && st.st_ino == mine->st_ino && st.st_dev == mine->st_dev;
+}
+
+static void log_start(void)
+{
+    struct stat st;
+    log_file = log_same(&st);
+}
+
+/* A full file, or one that the runtime has just renamed. log_lock held. */
+static void log_check(void)
+{
+    struct stat st;
+    log_bytes = 0;
+    if (log_file && (!log_same(&st) || (long)st.st_size >= CF_LOG_MAX)) log_to(1);
+}
+
 void cfw_log(const char *format, ...)
 {
     char line[512];
-    int n;
+    int n, at;
     va_list a;
+    at = snprintf(line, sizeof line, "%ld ", (long)time(0));
     va_start(a, format);
-    n = vsnprintf(line, sizeof line - 1, format, a);
+    n = vsnprintf(line + at, sizeof line - 1 - (size_t)at, format, a);
     va_end(a);
     if (n < 0) return;
+    n += at;
     if (n > (int)sizeof line - 2) n = (int)sizeof line - 2;
     line[n++] = '\n';
-    if (write(2, line, (size_t)n) < 0) return; /* one write per line: jobs may log too */
+    pthread_mutex_lock(&log_lock); /* jobs may log too */
+    if (write(2, line, (size_t)n) == n && (log_bytes += (unsigned)n) >= 32768u) log_check();
+    pthread_mutex_unlock(&log_lock);
 }
 
 /* ---- messages to the supervisor ---- */
@@ -595,6 +652,11 @@ static int handle(CfAppMsg *m)
     case CF_APP_DATA:
         if (app.data) app.data(m->a, (const uint8_t *)m->text, m->b < sizeof m->text ? m->b : (unsigned)sizeof m->text);
         break;
+    case CF_APP_LOG:
+        pthread_mutex_lock(&log_lock);
+        log_to(m->a != 0);
+        pthread_mutex_unlock(&log_lock);
+        break;
     default: break;
     }
     return 0;
@@ -657,6 +719,7 @@ int main(int argc, char **argv)
     if (argc == 4 && !strcmp(argv[1], "--guard")) return guard_main(atol(argv[2]), atoi(argv[3]));
     if (argc != 4) return 2;
     app_dir = argv[1]; app_id = argv[2]; app_name = argv[3];
+    log_start();
     signal(SIGTERM, on_stop);
     signal(SIGINT, on_stop);
     /* Neither pipe may reach the guard. */
@@ -687,7 +750,13 @@ int main(int argc, char **argv)
             if (app.tick) app.tick(elapsed);
             if (visible && !leaving) code = paint(elapsed);
         }
-        if (now - beat >= BEAT_MS) { beat = now; signal_up(CF_APP_BEAT, 0, 0); }
+        if (now - beat >= BEAT_MS) {
+            beat = now;
+            signal_up(CF_APP_BEAT, 0, 0);
+            pthread_mutex_lock(&log_lock);
+            log_check(); /* the libraries write there too */
+            pthread_mutex_unlock(&log_lock);
+        }
         if (guardian > 0 && waitpid(guardian, &status, WNOHANG) == guardian) {
             guardian = -1;
             if (visible) { cfw_log("cfw: screen guard ended"); code = 3; }

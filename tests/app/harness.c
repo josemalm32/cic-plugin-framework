@@ -1,6 +1,7 @@
 /* Drives the real supervisor and the real cicfw-app with examples/app-demo, playing the part of
  * the runtime. Runs on Linux (test_app_isolation.py, fake graphics) and on QNX (emulator).
- *   harness <cicfw-app> <app dir>   exit code = failed checks */
+ *   harness <cicfw-app> <app dir> [<log root>]   exit code = failed checks
+ * With a log root: that of cicfw-app, built with CF_LOG_MAX=4000, and an ECU 12 that answers. */
 #include "app/supervisor.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -23,6 +24,7 @@ static const CicFwModuleV1 *module;
 static void *self;
 static CicFwHostV1 host;
 static unsigned slowest;
+static volatile int logging = 1;
 
 static unsigned ms(void)
 {
@@ -85,6 +87,7 @@ static int spawn_app(const char *id, const char *path, char *const argv[], int i
     last_pid = pid;
     return pid;
 }
+static int is_logging(void) { return logging; }
 static void ask_turn(int slot) { (void)slot; pthread_mutex_lock(&state_lock); turn_wanted = 1; pthread_mutex_unlock(&state_lock); }
 
 static void event(uint32_t kind, uint32_t id, const void *p) { TIMED(module->event(self, kind, id, p)); }
@@ -138,14 +141,53 @@ static void key(unsigned k)
     event(CICFW_MOD_EV_KEY, k, &e);
 }
 
+/* Bytes of the file; found = it holds the text. */
+static long log_size(const char *root, const char *name, const char *text, int *found)
+{
+    static char b[16384];
+    char path[256];
+    long n;
+    FILE *f;
+    snprintf(path, sizeof path, "%s/app-demo/%s", root, name);
+    f = fopen(path, "r");
+    if (!f) return -1;
+    n = (long)fread(b, 1, sizeof b - 1, f);
+    fclose(f);
+    b[n] = 0;
+    if (found) *found = strstr(b, text) && atol(b) > 1000000000L;
+    return n;
+}
+
+static void check_log(const char *root)
+{
+    int found = 0, i;
+    long n;
+    logging = 0; pump(500);
+    logging = 1; pump(500);
+    pick(4); pump(500);
+    log_size(root, "plugin.log", " row 4", &found);
+    check(found, "logging switched on while the app runs, lines carry the time");
+    logging = 0; pump(500);
+    n = log_size(root, "plugin.log", "", 0);
+    pick(4); pump(500);
+    check(n > 0 && log_size(root, "plugin.log", "", 0) == n, "logging switched off while the app runs");
+    logging = 1; pump(500);
+    for (i = 0; i < 90; ++i) { pick(4); pump(40); }
+    pump(1500);
+    n = log_size(root, "plugin.log.1", "", 0);
+    check(n >= 4000 && n < 9000, "a full log is kept as .1");
+    n = log_size(root, "plugin.log", "", 0);
+    check(n >= 0 && n < 4000, "a new log follows");
+}
+
 int main(int argc, char **argv)
 {
     static const unsigned char english[6] = {0, 1, 0, 0, 0, 2};
     CfAppEnv env;
     int pid;
-    if (argc != 3) return 99;
+    if (argc != 3 && argc != 4) return 99;
     setvbuf(stdout, 0, _IOLBF, 0);
-    env.host_path = argv[1]; env.spawn = spawn_app; env.turn = ask_turn;
+    env.host_path = argv[1]; env.spawn = spawn_app; env.turn = ask_turn; env.logging = is_logging;
     cf_app_set_env(&env);
     memset(&host, 0, sizeof host);
     host.abi_major = 1; host.struct_size = sizeof host; host.dir = argv[2];
@@ -162,7 +204,8 @@ int main(int argc, char **argv)
     pick(2); check(wait_int(&notices, 1, 3000), "notice");
     pick(1); check(wait_int(&pages, 1, 3000) && !strcmp(page_title, "Isolated Demo|Close"), "BMW page");
     event(CICFW_MOD_EV_ACTION, CICFW_HMI_BUTTON, 0); check(wait_int(&closes, 1, 3000), "page button");
-    pick(3); check(wait_row(8, "Engine: result", 30000), "job and shared diagnosis");
+    pick(3); check(wait_row(8, argc == 4 ? "Engine: result 0" : "Engine: result", 30000), "job and shared diagnosis");
+    if (argc == 4) check_log(argv[3]);
 
     pick(0); check(wait_int(&visible, 1, 3000), "full screen");
     pump(1500);

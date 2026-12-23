@@ -21,6 +21,9 @@ Two pipes carry fixed 512-byte records, small enough to be written whole. Writes
 of an app is full the record waits in a queue. What an app asks from the BMW interface is applied on the HMI thread in
 its next turn, within about 100 ms, and only while that app is on screen.
 
+`cfw_log` writes to `logs/<id>/plugin.log` with the time in front. The host follows the Logging switch while it runs and renames
+a log of 1 MB to `plugin.log.1`.
+
 ## Failures
 
 | Case | Result |

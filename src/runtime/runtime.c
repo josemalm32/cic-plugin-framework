@@ -68,7 +68,10 @@ static CfRoute *route_of(void *context)
     return r && r->magic == CF_ROUTE_MAGIC ? r : &legacy_route;
 }
 
-/* Installer slots (R00..R15) name a line "R01=plugin-id" in routes.ini. Retry until first successful read: the HDD may not be mounted yet when HmiMain creates the BMW instance. */
+/* Installer slots (R00..R15) name a line "R01=plugin-id" in routes.ini. Read once it is there (the HDD
+ * may not be mounted yet when HmiMain creates the BMW instance) and again after every change. */
+static int g_routes_stale;
+static int pkg_alive(void);
 static const char *route_target(const char *slot)
 {
     static char id[CF_ID_MAX];
@@ -77,13 +80,14 @@ static const char *route_target(const char *slot)
     int fd, len;
     char *line;
     if (slot[0] != 'R' || n < 2 || n > 4) return slot;
-    if (!buf[0]) {
+    if (!buf[0] || g_routes_stale) {
         fd = open(CF_ROOT "/routes.ini", O_RDONLY);
         if (fd < 0) return slot;
         len = (int)read(fd, buf, sizeof buf - 1);
         close(fd);
-        if (len <= 0) return slot;
+        if (len < 0) return slot;
         buf[len] = 0;
+        if (!pkg_alive()) g_routes_stale = 0;
     }
     for (line = buf; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : 0) {
         size_t k = 0;
@@ -100,10 +104,6 @@ static const char *route_target(const char *slot)
 }
 #endif
 
-/* Natives instalados al arrancar HmiMain (attach): id + versión. Uno nuevo o con otra
- * versión no puede sustituir al ya mapeado -> ofrecer reinicio. */
-static struct { char id[CF_ID_MAX]; char ver[CF_VERSION_MAX]; } g_boot[CF_MAX_ENTRIES];
-static int g_nboot;
 static char g_rows[CF_ROWS_MAX][CF_ROW_MAX];
 static char g_msg[96];
 
@@ -316,33 +316,20 @@ static void read_status(void)
     pending_id[0] = 0;
 }
 
+/* HmiMain never unloads a library: an app whose old code is mapped waits for a restart. */
 static int native_changed(void)
 {
-    int i, j;
+    char path[CF_PATH_MAX + CF_CMD_MAX + 2];
+    int i;
     for (i = 0; i < g_menu.ninstalled; ++i) {
-        const CfPlugin *p = &g_inst[i].p;
-        if (p->type != CF_TYPE_NATIVE)
+        const CfEntry *e = &g_inst[i];
+        if (e->p.type != CF_TYPE_NATIVE) /* type=app is replaced live */
             continue;
-        for (j = 0; j < g_nboot; ++j)
-            if (strcmp(g_boot[j].id, p->id) == 0)
-                break;
-        if (j == g_nboot || strcmp(g_boot[j].ver, p->version) != 0)
+        snprintf(path, sizeof path, "%s/%s", e->dir, e->p.entry);
+        if (cf_mod_stale(e->p.id, path))
             return 1;
     }
     return 0;
-}
-
-static void boot_snapshot(void)
-{
-    int i, n = cf_scan_installed(CF_APPS, g_inst, CF_MAX_ENTRIES);
-    g_menu.ninstalled = n;
-    g_nboot = 0;
-    for (i = 0; i < n; ++i)
-        if (g_inst[i].p.type == CF_TYPE_NATIVE) {
-            strcpy(g_boot[g_nboot].id, g_inst[i].p.id);
-            strcpy(g_boot[g_nboot].ver, g_inst[i].p.version);
-            ++g_nboot;
-        }
 }
 
 /* ---- Autoarranque de módulos native (plugin.ini autostart=1) ---- */
@@ -382,7 +369,7 @@ static void autostart_stable(void)
     rt_unlock();
 }
 
-/* Hilo HMI, tras negociar capacidades. boot_snapshot ya está disponible. */
+/* Hilo HMI, tras negociar capacidades. el catálogo se lee en attach. */
 /* Run outside rt_lock: activation may deliver an immediate callback. */
 static void sync_data(void)
 {
@@ -641,6 +628,9 @@ static void pkg(const char *op, const char *a, const char *b, const char *c)
     else
         pid = spawnl(CF_P_NOWAITO, "/bin/sh", "sh", CF_PKG, op, a, (char *)0);
     g_pkg_pid = pid > 0 ? pid : 0;
+#ifdef CF_ROUTES
+    g_routes_stale = 1;
+#endif
     if (pid <= 0) {
         msg("no se pudo lanzar pkg.sh", 0);
         rlog("pkg", "spawn failed");
@@ -716,6 +706,8 @@ static void poll_pkg(void)
             g_auto_blocked = 0; /* pkg.sh lo borra tras instalar/borrar */
         scan();
 #ifdef CF_ROUTES
+        g_routes_stale = 1;
+        if (active_route) g_menu.target = route_target(active_route->target);
         if (!g_menu.busy && active_route) open_direct_route();
 #endif
         render();
@@ -1041,6 +1033,7 @@ static CicFwStatus rt_attach(void *context, void *native_app)
         apps.host_path = CF_APP_HOST;
         apps.spawn = cf_log_spawn_app;
         apps.turn = cf_request_turn;
+        apps.logging = cf_log_enabled;
         cf_app_set_env(&apps);
     }
 #ifdef CF_ROUTES
@@ -1051,7 +1044,7 @@ static CicFwStatus rt_attach(void *context, void *native_app)
         rlog("attach", "old bootstrap: reinstall CFW from USB");
     }
 #endif
-    boot_snapshot();
+    g_menu.ninstalled = cf_scan_installed(CF_APPS, g_inst, CF_MAX_ENTRIES); /* for autostart() */
     rlog("attach", CF_VERSION_TEXT);
     return CICFW_OK;
 }

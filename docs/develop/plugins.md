@@ -84,7 +84,7 @@ Rules:
 
 - All module calls arrive on the HMI thread, never concurrently. Only `refresh` may come from another thread.
 - The `.so` is never unloaded (no `dlclose` in HmiMain). Updating an already loaded native shows
-  `reinicio pendiente` until HmiMain restarts.
+  `Restart required` until HmiMain restarts. A native app that was not loaded yet needs no restart.
 - One instance per app. Rows go into the reserved list 103; fullscreen is the reserved terminalUI 20. The module
   never receives arbitrary BMW ids.
 
@@ -123,7 +123,7 @@ Safeguards against a restart loop from a broken module:
   apps/<id>/<version>/        literal copy of /plugins/<id> from the USB (plugin.ini + payload)
   data/<id>/                  persistent storage, independent of versions
   logs/framework.log
-  logs/<id>/plugin.log
+  logs/<id>/plugin.log        plugin.log.1 is the previous one: a log is renamed when it reaches 1 MB
 ```
 
 The folder name must equal `id` and `active` must equal `version`; an inconsistent installation is discarded by the catalog.

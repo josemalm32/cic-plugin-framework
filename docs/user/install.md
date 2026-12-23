@@ -36,7 +36,7 @@ The installer writes its report to `CFWINSTALL.TXT` on the stick. It never touch
    stick.
 4. Writes `CFW.so`, `CFW.xml` and `CFW.manifest` to `/mnt/EFS_RO/Hmi/data/ro/Plugins/CFW/`.
 5. Updates the installed apps the stick carries in a higher version (see [app updates](#app-updates)).
-6. Creates one BMW menu entry per installed app (see [using CFW](using-cfw.md#app-entries)).
+6. Writes the sixteen BMW menu entries, one per installed app and the rest hidden for later ones (see [using CFW](using-cfw.md#app-entries)).
 7. Reboots only if something changed: `INSTALLED_REBOOTING` reboots, `UP_TO_DATE_NO_REBOOT` does not.
 
 ### App updates
@@ -69,6 +69,9 @@ CFW logs to `/mnt/hbdebug/cicfw/logs/` when **Settings > CFW > Logging** is on:
 - `framework.log` for CFW itself,
 - `<app id>/plugin.log` for each app (including the output of its processes).
 
+The switch also applies to apps that are running. An app log that reaches 1 MB is renamed to `plugin.log.1`, which replaces the
+earlier one, and a new log starts.
+
 To collect them, put an empty `CFW/logs_only` on the stick and insert it: the logs are copied to `CFWLOGS/` and nothing else
 happens. Archive `CFWLOGS/` before the next export, which reuses the same names. Logs can contain personal data.
 
@@ -77,7 +80,7 @@ happens. Archive `CFWLOGS/` before the next export, which reuses the same names.
 | Symptom | What to check |
 |---|---|
 | No CFW entry at all | `REMOTE_HMI=aktiv`; the three files in `Plugins/CFW/` |
-| An app entry is missing | restart the CIC after installing; at most sixteen app entries; `entries/Rnn.xml` exists on the HDD |
+| An app entry is missing | at most sixteen app entries; wait a few seconds after installing; `entries/Rnn.xml` exists on the HDD |
 | The CIC reboots in a loop after installing an app | put `cicfw-noautostart` on a stick and insert it, then remove or update that app |
 | `EFS_FULL_NO_CHANGE`, `BACKUP_FAILED_NO_CHANGE`, `REMOUNT_RW_FAIL_NO_CHANGE` | flash was not touched; the HDD part may already be updated |
 | `PLUGIN_WRITE_FAILED` | check the three flash files together; the previous ones are in `CFWBACKUP/` |

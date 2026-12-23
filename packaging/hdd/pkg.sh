@@ -133,13 +133,13 @@ if [ -f "$root/menu/slots.sh" ]; then
   SLOTS="R00 R01 R02 R03 R04 R05 R06 R07 R08 R09 R10 R11 R12 R13 R14 R15"
   MIN_FREE_KB=64
   CHANGED=0
+  RESTART=0
   flush() { persist; }
   . "$PAY/slots.sh" || exit 1
   sync_slots || exit 1
-  if [ "$CHANGED" = 1 ]; then
-   : > /tmp/cfw_menu_restart || exit 1
-   flush
-  fi
+  # Only new manifests need HmiMain to start again; it follows the rest by itself.
+  if [ "$RESTART" = 1 ]; then : > /tmp/cfw_menu_restart || exit 1; fi
+  if [ "$CHANGED" = 1 ]; then flush; fi
  ) > "$menulog" 2>&1 || fail menu-sync
 fi
 

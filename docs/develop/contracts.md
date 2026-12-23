@@ -73,7 +73,8 @@ native_app}` as a prefix. It is followed by capabilities, gfx_library, request_l
 
 - `host->log(ctx, text)` enqueues a line in
   `/mnt/hbdebug/cicfw/logs/<id>/plugin.log`. The framework chooses the ID from
-  the loaded module and writes in the background.
+  the loaded module and writes in the background. A log that reaches 1 MB is
+  renamed to `plugin.log.1` and a new one starts.
 - `host->spawn_logged(ctx, path, argv)` appends the child's stdout and stderr to the
   same file. It is invoked from a worker and returns an awaitable PID.
   The worker may keep the function and its context until it finishes

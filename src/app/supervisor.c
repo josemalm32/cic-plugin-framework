@@ -42,6 +42,7 @@ typedef struct {
     int visible, ready;
     unsigned flags;
     unsigned language, language_sent;
+    int log_sent;
     Item queue[QUEUE];
     unsigned head, count;
     CfAppMsg hmi[HMI_QUEUE];     /* applied in the next turn */
@@ -147,6 +148,7 @@ static int start(State *s, Pipes *p)
         close(p->down[0]); close(p->down[1]);
         return -1;
     }
+    s->log_sent = g_app.logging();
     s->pid = g_app.spawn(s->id, g_app.host_path, argv, p->down[0], p->up[1]);
     close(p->up[1]);
     if (s->pid <= 0) {
@@ -252,6 +254,10 @@ static void transmit(State *s)
     if (s->ready && s->language && s->language != s->language_sent) {
         m.kind = CF_APP_LANGUAGE; m.a = s->language;
         if (put(s, &m)) s->language_sent = s->language;
+    }
+    if (s->ready && g_app.logging() != s->log_sent) {
+        m.kind = CF_APP_LOG; m.a = (unsigned)!s->log_sent;
+        if (put(s, &m)) s->log_sent = !s->log_sent;
     }
     while (s->ready && s->count) {
         const Item *q = &s->queue[s->head];

@@ -18,6 +18,7 @@ enum {
     CF_APP_HMI,       /* a id */
     CF_APP_LANGUAGE,  /* a */
     CF_APP_DATA,      /* a id, b size, text bytes */
+    CF_APP_LOG,       /* a 1 = write to the log file */
     /* app -> supervisor */
     CF_APP_READY = 32, /* a flags, b data mask */
     CF_APP_BEAT,

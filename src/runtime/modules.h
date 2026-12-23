@@ -56,6 +56,9 @@ int cf_mod_open(const char *id, const char *dir, const char *lib);
 
 /* Same for a built-in module of the runtime (type=app). describe gives its descriptor. Nothing of
  * the app is mapped here, so another dir (an update) replaces the running one at once. */
+/* 1 = HmiMain has another library of this app mapped than the one at path. */
+int cf_mod_stale(const char *id, const char *path);
+
 typedef const CicFwModuleV1 *(*CfDescribe)(int slot, const char *id, const char *name, int autostart);
 int cf_mod_open_app(const char *id, const char *dir, const char *name, int autostart, CfDescribe describe);
 

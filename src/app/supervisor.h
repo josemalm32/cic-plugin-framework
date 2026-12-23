@@ -13,6 +13,7 @@ typedef struct CfAppEnv {
     /* in/out become descriptors 0 and 3 of the child. Waitable pid or -1. */
     int (*spawn)(const char *id, const char *path, char *const argv[], int in, int out);
     void (*turn)(int slot);                /* any thread: asks for a CF_MOD_EV_TURN */
+    int (*logging)(void);                  /* any thread: 1 while apps write to their log files */
 } CfAppEnv;
 
 void cf_app_set_env(const CfAppEnv *env);

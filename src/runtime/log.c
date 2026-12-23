@@ -2,6 +2,7 @@
 #define _QNX_SOURCE
 #endif
 #include "runtime/log.h"
+#include "runtime/logfile.h"
 #include "runtime/catalog.h"
 
 #include <errno.h>
@@ -16,9 +17,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef CF_LOG_ROOT
-#define CF_LOG_ROOT "/mnt/hbdebug/cicfw/logs"
-#endif
 
 #define LOG_QUEUE_SIZE 64
 
@@ -59,6 +57,7 @@ static int log_open(const char *id)
         return -1;
     if (id && mkdir(directory, 0755) != 0 && errno != EEXIST)
         return -1;
+    cf_log_trim(file);
     return open(file, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
 }
 
@@ -117,6 +116,15 @@ int cf_log_start(void)
     return initial;
 }
 
+int cf_log_enabled(void)
+{
+    int on;
+    pthread_mutex_lock(&queue_lock);
+    on = enabled;
+    pthread_mutex_unlock(&queue_lock);
+    return on;
+}
+
 int cf_log_set(int on)
 {
     if (on) {
@@ -159,11 +167,10 @@ static int spawn_with_log(const char *id, const char *path, char *const argv[], 
                           int count, const struct inheritance *how)
 {
     pid_t pid;
-    int saved, fd_map[4], fd, capture;
-    pthread_mutex_lock(&queue_lock);
-    capture = enabled;
-    pthread_mutex_unlock(&queue_lock);
-    fd = capture ? log_open(id) : open("/dev/null", O_WRONLY | O_CLOEXEC);
+    int saved, fd_map[4], fd;
+    fd = cf_log_enabled() ? log_open(id) : -1;
+    if (fd < 0) /* off, or a full or damaged disk: the app starts without a log */
+        fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
     if (fd < 0)
         return -1;
     fd_map[STDIN_FILENO] = in;

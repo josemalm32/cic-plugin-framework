@@ -234,6 +234,12 @@ int cf_mod_open(const char *id, const char *dir, const char *lib)
     return start(d, id, dir);
 }
 
+int cf_mod_stale(const char *id, const char *path)
+{
+    int s = cf_mod_find(id);
+    return s >= 0 && g_mod[s].m && g_mod[s].path[0] && strcmp(g_mod[s].path, path) != 0;
+}
+
 static void down(CfMod *d);
 
 int cf_mod_open_app(const char *id, const char *dir, const char *name, int autostart, CfDescribe describe)

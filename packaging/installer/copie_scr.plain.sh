@@ -88,14 +88,14 @@ export_logs() {
  elif [ -f "$DIR/runtime.log" ]; then
   copy_log "$DIR/runtime.log" "$DEST/runtime.log" runtime.log || LOG_RESULT=1
  fi
- for F in "$DIR"/logs/*/plugin.log; do
+ for F in "$DIR"/logs/*/plugin.log "$DIR"/logs/*/plugin.log.1; do
   [ -f "$F" ] || continue
-  PLUGIN_DIR=${F%/plugin.log}
+  PLUGIN_DIR=${F%/*}
   PLUGIN_ID=${PLUGIN_DIR##*/}
   if usbdir "$DEST/$PLUGIN_ID"; then
-   copy_log "$F" "$DEST/$PLUGIN_ID/plugin.log" "$PLUGIN_ID/plugin.log" || LOG_RESULT=1
+   copy_log "$F" "$DEST/$PLUGIN_ID/${F##*/}" "$PLUGIN_ID/${F##*/}" || LOG_RESULT=1
   else
-   echo "LOG_COPY_FAIL $PLUGIN_ID/plugin.log"
+   echo "LOG_COPY_FAIL $PLUGIN_ID/${F##*/}"
    LOG_RESULT=1
   fi
  done

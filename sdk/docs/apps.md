@@ -70,6 +70,7 @@ direct access to files, processes, sockets or QNX devices.
 - An app without `CFW_APP_BACKGROUND` ends when the user leaves its full screen. With the flag it keeps running and `tick` continues.
 - When an app with that flag or `autostart=1` fails, CFW starts it again after 2, 4 and 8 seconds. After the third time, or for any other app,
   the list shows `<name> failed: press to open`.
+- `cfw_log` lines go to `logs/<id>/plugin.log` with the time in front, while Settings > CFW > Logging is on.
 - Installing another version replaces the running one without restarting the CIC.
 
 The separate process protects the CIC from mistakes. It is not a barrier against malicious code: install only apps you trust.

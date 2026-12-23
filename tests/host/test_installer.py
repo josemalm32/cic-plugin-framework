@@ -24,9 +24,13 @@ class InstallerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         (ROOT / 'out/host').mkdir(parents=True, exist_ok=True)
-        cls.tool = ROOT / 'out/host' / ('cfwtool' + ('.exe' if os.name == 'nt' else ''))
+        cls.tool = ROOT / 'out/host' / ('cfwtool-test-%d%s' % (os.getpid(), '.exe' if os.name == 'nt' else ''))
         subprocess.run(['gcc', '-std=c89', '-Wall', '-Werror', str(ROOT / 'src/tools/cfwtool.c'),
                         '-o', str(cls.tool)], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tool.unlink()
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=ROOT / 'out/host')
@@ -43,7 +47,9 @@ class InstallerTests(unittest.TestCase):
                         ('pkg.sh', b'#!/bin/sh\n')):
             (pay / n).write_bytes(data)
         self.slot_payload()
-        shutil.copyfile(ROOT / 'packaging/hdd/slots.sh', pay / 'slots.sh')
+        slots = (ROOT / 'packaging/hdd/slots.sh').read_text(encoding='utf-8')
+        assert 'ROWS=/tmp/cfw_row_' in slots
+        (pay / 'slots.sh').write_text(slots.replace('ROWS=/tmp/cfw_row_', 'ROWS="%s/row_"' % t.as_posix()), newline='\n')
         shutil.copyfile(self.tool, pay / 'cfwtool')
         (self.efs / 'Hmi/data/ro/Plugins').mkdir(parents=True)
         self.alt.mkdir(parents=True)
@@ -212,7 +218,8 @@ class InstallerTests(unittest.TestCase):
         script, app = self.prepare_worker()
         subprocess.run([BASH, script.as_posix(), 'install', app.as_posix(), 'demo', '1'], cwd=self.hdd, check=True)
         self.assertEqual((self.hdd / 'routes.ini').read_bytes(), b'R00=demo\n')
-        self.assertTrue((self.hdd / 'restart').exists())
+        self.assertTrue((self.hdd / 'entries/R00.xml').is_file())
+        self.assertFalse((self.hdd / 'restart').exists(), 'the manifests were already there')
         self.assertEqual((self.hdd / 'pkg.status').read_text().strip(), 'ok install demo 1')
         self.assertFalse((self.hdd / 'pkg.lock').exists())
         for name in ('pkg.log', 'menu.log', 'pkg.err'):
@@ -223,8 +230,39 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('remove demo sync', (self.hdd / 'pkg.log').read_text())
         self.assertTrue((self.hdd / 'menu.log').exists())
         self.assertEqual((self.hdd / 'routes.ini').read_bytes(), b'')
-        self.assertFalse((self.flash.parent / 'R00').exists())
-        self.assertFalse((self.alt / 'R00').exists())
+        self.assertFalse((self.hdd / 'entries/R00.xml').exists())
+        self.assertTrue((self.flash.parent / 'R00/R00.manifest').is_file())
+        self.assertTrue((self.alt / 'R00/R00.manifest').is_file())
+        self.assertFalse((self.hdd / 'restart').exists())
+
+    def test_worker_restarts_only_for_a_new_title(self):
+        script, app = self.prepare_worker()
+        other = self.usb / 'plugins/other'
+        other.mkdir()
+        (other / 'plugin.ini').write_bytes(b'id=other\nname=Other\n')
+        def run(*a): subprocess.run([BASH, script.as_posix(), *a], cwd=self.hdd, check=True)
+        routes = lambda: sorted((self.hdd / 'routes.ini').read_text().split())
+        restart = self.hdd / 'restart'
+        run('install', app.as_posix(), 'demo', '1')
+        run('install', app.as_posix(), 'demo', '2')
+        run('remove', 'demo')
+        run('install', other.as_posix(), 'other', '1')
+        self.assertEqual(routes(), ['R01=other'])
+        run('install', app.as_posix(), 'demo', '2')
+        self.assertEqual(routes(), ['R00=demo', 'R01=other'])
+        self.assertFalse(restart.exists())
+        (app / 'plugin.ini').write_bytes(b'id=demo\nname=Demo 3\n')
+        run('install', app.as_posix(), 'demo', '3')
+        self.assertEqual(routes(), ['R00=demo', 'R01=other'])
+        self.assertTrue(restart.exists())
+
+    def test_worker_asks_for_a_restart_when_a_manifest_is_missing(self):
+        script, app = self.prepare_worker()
+        (self.flash.parent / 'R00/R00.manifest').chmod(0o666)  # Windows does not remove read-only files
+        shutil.rmtree(self.flash.parent / 'R00')
+        subprocess.run([BASH, script.as_posix(), 'install', app.as_posix(), 'demo', '1'], cwd=self.hdd, check=True)
+        self.assertTrue((self.hdd / 'restart').exists())
+        self.assertTrue((self.flash.parent / 'R00/R00.manifest').is_file())
 
     def test_slots_follow_plugin_menu(self):
         self.slot_payload()
@@ -246,7 +284,8 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual((self.hdd / 'entries/R00.xml').read_bytes(),
                          b'<p applicationType="VehicleInformation" text="N57 &amp; Co"/>')
         self.assertEqual(sorted(x.name for x in (plug / 'R00').iterdir()), ['R00.manifest'])
-        self.assertFalse((plug / 'R01').exists())
+        self.assertEqual(sorted(x.name for x in plug.iterdir() if x.name != 'CFW'), ['R%02d' % i for i in range(16)])
+        self.assertFalse((self.hdd / 'entries/R01.xml').exists())
         demo = self.hdd / 'apps/z-demo'
         shutil.copytree(usb, demo / '1')
         (demo / 'active').write_bytes(b'1\n')
@@ -256,7 +295,6 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse((plug / 'R01/R01.so').exists())
         self.assertIn(b'Plugins/CFW/CFW.so', (plug / 'R01/R01.manifest').read_bytes())
         self.assertIn(b'entries/R01.xml', (plug / 'R01/R01.manifest').read_bytes())
-        self.assertFalse((plug / 'R02').exists())
         self.assertEqual((self.hdd / 'routes.ini').read_bytes(), b'R00=n57-monitor\nR01=lvgl-demo\n')
         self.assertTrue((self.alt / 'R00/R00.manifest').is_file())
         self.assertFalse((self.alt / 'R00/R00.xml').exists())
@@ -267,15 +305,45 @@ class InstallerTests(unittest.TestCase):
         shutil.rmtree(demo)
         rc, log = self.run_installer()
         self.assertEqual(rc, 0, log)
-        self.assertIn('SLOT_REMOVED R01', log)
-        self.assertFalse((plug / 'R01').exists())
+        self.assertIn('ENTRY_XML_REMOVED R01', log)
+        self.assertIn('SLOTS_SAME', log)
         self.assertFalse((self.hdd / 'entries/R01.xml').exists())
-        self.assertFalse((self.alt / 'R01').exists())
         self.assertEqual((self.hdd / 'routes.ini').read_bytes(), b'R00=n57-monitor\n')
         (self.usb / 'CFW/uninstall').write_bytes(b'')
         rc, log = self.run_installer()
         self.assertIn('SLOT_REMOVED R00', log)
         self.assertFalse((plug / 'R00').exists())
+
+    def add_app(self, name, menu='Multimedia'):
+        app = self.hdd / 'apps' / name
+        (app / '1').mkdir(parents=True)
+        (app / 'active').write_bytes(b'1\n')
+        (app / '1/plugin.ini').write_bytes(('id=%s\nname=%s\nmenu=%s\n' % (name, name, menu)).encode())
+        return app
+
+    def test_entry_numbers_are_kept(self):
+        for name in ('m-one', 'm-two', 'm-three'): self.add_app(name)
+        self.run_installer()
+        self.assertEqual((self.hdd / 'routes.ini').read_text(), 'R00=m-one\nR01=m-three\nR02=m-two\n')
+        shutil.rmtree(self.hdd / 'apps/m-three')
+        self.add_app('a-first')
+        self.run_installer()
+        self.assertEqual(sorted((self.hdd / 'routes.ini').read_text().split()), ['R00=m-one', 'R02=m-two', 'R03=a-first'],
+                         'the menu still has the title of m-three in R01')
+        self.assertIn(b'text="a-first"', (self.hdd / 'entries/R03.xml').read_bytes())
+        for row in self.t.glob('row_*'): row.unlink()  # restart
+        self.add_app('b-second')
+        self.run_installer()
+        self.assertIn('R01=b-second', (self.hdd / 'routes.ini').read_text())
+        self.assertIn(b'text="m-two"', (self.hdd / 'entries/R02.xml').read_bytes())
+
+    def test_low_flash_only_gets_the_used_manifests(self):
+        self.add_app('one')
+        rc, log = self.run_installer(DF_FREE='80')
+        self.assertEqual(rc, 0, log)
+        self.assertIn('EFS_LOW_ONLY_USED_SLOTS', log)
+        plug = self.efs / 'Hmi/data/ro/Plugins'
+        self.assertEqual(sorted(x.name for x in plug.iterdir()), ['CFW', 'R00'])
 
     def test_stale_empty_r02_without_shell_rmdir(self):
         for name in ('bmw-diagnostics', 'n57-monitor'):
@@ -285,13 +353,13 @@ class InstallerTests(unittest.TestCase):
             (app / '1/plugin.ini').write_bytes(('id=%s\nname=%s\nmenu=VehicleInformation\n' % (name, name)).encode())
         for base in (self.flash.parent, self.alt):
             (base / 'R02').mkdir()
-        rc, log = self.run_installer(DF_FREE='475')
+        rc, log = self.run_installer(DF_FREE='80')
         self.assertEqual(rc, 0, log)
         self.assertIn('SLOT_REMOVED R02', log)
         for base in (self.flash.parent, self.alt):
             self.assertFalse((base / 'R02').exists())
         self.assertEqual((self.hdd / 'routes.ini').read_bytes(), b'R00=bmw-diagnostics\nR01=n57-monitor\n')
-        rc, log = self.run_installer()
+        rc, log = self.run_installer(DF_FREE='80')
         self.assertEqual(rc, 0, log)
         self.assertIn('UP_TO_DATE_NO_REBOOT', log)
 
@@ -371,6 +439,7 @@ class InstallerTests(unittest.TestCase):
             (source / plugin / 'plugin.log').write_text(plugin)
             (source / plugin / 'ignored.log').write_text('legacy trace')
         (source / 'framework.log').write_text('framework')
+        (source / 'example-one/plugin.log.1').write_text('older')
         (self.usb / 'CFW/logs_only').touch()
         (self.usb / 'CFW/cfwtool').unlink()
 
@@ -379,8 +448,8 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(self.flash.exists())
         self.assertFalse((self.hdd / 'runtime.so').exists())
         destination = self.usb / 'CFWLOGS'
-        self.assertEqual({p.relative_to(destination).as_posix() for p in destination.rglob('*.log')},
-                         {'framework.log', 'example-one/plugin.log', 'other-plugin/plugin.log'})
+        self.assertEqual({p.relative_to(destination).as_posix() for p in destination.rglob('*.log*')},
+                         {'framework.log', 'example-one/plugin.log', 'example-one/plugin.log.1', 'other-plugin/plugin.log'})
         self.assertEqual((destination / 'example-one/plugin.log').read_text(), 'example-one')
 
         (source / 'example-one/plugin.log').write_text('next capture')

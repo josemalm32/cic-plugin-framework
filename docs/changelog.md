@@ -11,6 +11,11 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
   See [isolated apps](develop/apps.md).
 - SDK: `cfw.py new --kind app`, compiler image in `toolchain/`, template and list of available functions.
 - `exec` and `native` apps do not change and do not need a rebuild.
+- A new app appears in the BMW menus without restarting the CIC. The row of a removed app turns grey. A restart is asked for only
+  when a loaded native app or the title or section of an entry changes. See [menu entries](develop/menu-entries.md).
+- An app keeps its entry number when others are installed or removed.
+- Logs: every `cfw_log` line carries the time, a log of 1 MB is renamed to `plugin.log.1`, and the Logging switch reaches running
+  isolated apps. An app also starts when its log cannot be written.
 
 ## 0.9.8 — fixed notices
 

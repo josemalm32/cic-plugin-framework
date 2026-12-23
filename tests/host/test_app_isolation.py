@@ -12,6 +12,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).parent))
+from test_diagd import Car  # noqa: E402  fake MOIP service
 LVGL = ROOT / 'out/deps/lvgl'
 SDK = ROOT / 'out/sdk'
 
@@ -29,7 +31,7 @@ class IsolationTests(unittest.TestCase):
             flags = ['gcc', '-g', '-O1', '-std=gnu99', '-DLV_CONF_INCLUDE_SIMPLE', '-I' + str(SDK / 'include'),
                      '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'src'), '-I' + str(LVGL)]
             strict = ['-Wall', '-Wextra', '-Werror']
-            paths = ['-DCF_APP_DATA_ROOT="%s/data"' % t, '-DCF_APP_GFX_LIBRARY="%s/gfx.so"' % t]
+            paths = ['-DCF_LOG_ROOT="%s/logs"' % t, '-DCF_LOG_MAX=4000L', '-DCF_APP_DATA_ROOT="%s/data"' % t, '-DCF_APP_GFX_LIBRARY="%s/gfx.so"' % t]
             # LVGL takes most of the time and does not change: keep the archive.
             contract = (SDK / 'include/cicfw/lvgl_config.h').read_bytes()
             archive = ROOT / 'out/host' / ('lvgl-linux-%s.a' % hashlib.sha256(contract + repr(flags).encode()).hexdigest()[:12])
@@ -56,8 +58,17 @@ class IsolationTests(unittest.TestCase):
                             '-o', str(t / 'cicfw-app')], check=True)
             shutil.copyfile(ROOT / 'examples/app-demo/plugin.ini', app / 'plugin.ini')
             log = t / 'gfx.log'
-            r = subprocess.run([str(t / 'harness'), str(t / 'cicfw-app'), str(app)],
-                               env=dict(os.environ, CFW_FAKE_GFX_LOG=str(log)), timeout=100)
+            subprocess.run([*flags, '-w', str(ROOT / 'src/diag/diagd.c'), str(ROOT / 'src/diag/moip.c'), '-o', str(t / 'cfwdiagd')],
+                           check=True)
+            car = Car()
+            service = subprocess.Popen([str(t / 'cfwdiagd'), '-p', str(car.port), '-l', '10210'])
+            try:
+                r = subprocess.run([str(t / 'harness'), str(t / 'cicfw-app'), str(app), str(t / 'logs')],
+                                   env=dict(os.environ, CFW_FAKE_GFX_LOG=str(log)), timeout=110)
+            finally:
+                service.kill()
+                service.wait()
+            self.assertTrue(car.sessions, 'the request reached the car')
             self.assertEqual(r.returncode, 0)
             events = [line.split()[0] for line in log.read_text().splitlines()]
             self.assertEqual(events.count('restore'), 1, 'only the process killed on screen needs a restore')
