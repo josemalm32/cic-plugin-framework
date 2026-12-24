@@ -9,6 +9,7 @@
 #include "diag/net.h"
 #include <pthread.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +30,9 @@
 #define QUIET_MS    50u    /* background waits this long for the next request of the screen */
 #define AGED_MS     300u   /* background waiting this long goes next */
 #define NAP_MS      5u
+/* No ECU answered yet and the route is not proven (ignition off): look for it again. */
+#define ROUTE_SILENCES 4u
+#define ROUTE_AGAIN_MS 30000u
 /* F7 is what apps with their own session use; FA reaches the same ECUs. */
 #define SERVICE_TESTER 0xfau
 
@@ -43,7 +47,8 @@ enum { FREE, WAITING, RUNNING, DONE };
 typedef struct {
     int state, shared;
     unsigned waiters, timeout, size, background;
-    unsigned long order;
+    unsigned long order, client;
+    unsigned all;               /* identify every ECU: idle_ms */
     cicfw_u32 since;
     unsigned char key[KEY_MAX]; /* target, steps, {size, bytes}... */
     Answer a;
@@ -58,28 +63,41 @@ static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t work = PTHREAD_COND_INITIALIZER, done = PTHREAD_COND_INITIALIZER;
 static Job jobs[MAX_JOBS];
 static Stored cache[MAX_CACHE];
-static unsigned long next_order;
+static unsigned long next_order, next_client;
 static unsigned clients;
 static cicfw_u32 last_use;
 static unsigned moip_port;
+/* Replies to "identify all": one such job at a time, held by its client. */
+static pthread_mutex_t all_mx = PTHREAD_MUTEX_INITIALIZER;
+static CicFwDiagIdent idents[CICFW_DIAGC_ALL_MAX];
 
 /* ---- what may be shared ------------------------------------------------- */
+
+static int defines(const unsigned char *r) { return r[0] == 0x2c && r[1] != 0x10; }
+/* An ECU without a block may refuse to clear it: the definition that follows is still valid. */
+static int clears_block(const unsigned char *r, unsigned n)
+{
+    return r[0] == 0x2c && ((r[1] == 0xf0 && n == 3u) || (r[1] == 0x03 && n == 4u));
+}
+static int block_read(const unsigned char *r, unsigned n)
+{
+    return (r[0] == 0x21 && n == 2u && r[1] >= 0xf0) || (r[0] == 0x22 && n >= 3u && (r[1] == 0xf2 || r[1] == 0xf3));
+}
 
 /* A lone read of a dynamic block depends on who defined it: only a sequence that also
  * defines it has a fixed meaning. Tester present and clear are never shared. */
 static int shareable(const unsigned char *key, unsigned size)
 {
-    unsigned at = 2, defines = 0;
+    unsigned at = 2, defined = 0;
     while (at < size) {
         const unsigned char *r = key + at + 1;
         unsigned n = key[at];
         if (r[0] == 0x14 || r[0] == 0x3e) return 0;
-        if (r[0] == 0x2c && r[1] != 0x10) defines = 1;
-        if (!defines && ((r[0] == 0x21 && n == 2u && r[1] >= 0xf0) ||
-                         (r[0] == 0x22 && n >= 3u && (r[1] == 0xf2 || r[1] == 0xf3)))) return 0;
+        if (defines(r)) defined = 1;
+        if (!defined && block_read(r, n)) return 0;
         at += 1u + n;
     }
-    return 1;
+    return size > 2u;
 }
 
 static int clears(const unsigned char *key, unsigned size)
@@ -117,25 +135,170 @@ static void keep(const Job *j)
 
 /* ---- worker: the only one that talks to the car -------------------------- */
 
+/* What is known of each ECU. Worker only. */
+static unsigned char late[256];     /* a reply was missed in this session and may still come */
+static unsigned char protocol[256]; /* identification it answers, as cf_ident() */
+static unsigned long owner[256];    /* client that defined its dynamic block */
+static unsigned route, silences;
+static int heard;                   /* something answered in this session */
+
+static void failed(Answer *a, unsigned reason, const char *format, ...)
+{
+    va_list args;
+    a->result = -1;
+    a->nrc = reason;
+    va_start(args, format);
+    vsnprintf((char *)a->bytes, sizeof a->bytes, format, args);
+    va_end(args);
+    a->bytes[sizeof a->bytes - 1u] = 0;
+    a->size = (unsigned)strlen((char *)a->bytes);
+}
+
+/* 1 = open. a->bytes: how the route was found, or why there is none. */
+static int ready(CicFwMoip *m, Answer *a)
+{
+    static cicfw_u32 refused, searched;
+    static int was_refused, rc;
+    static char note[400];
+    if (m->sock >= 0 && !route && !heard && silences >= ROUTE_SILENCES && cicfw_clock_ms() - searched >= ROUTE_AGAIN_MS)
+        cicfw_moip_close(m);
+    if (m->sock < 0 && (!was_refused || cicfw_clock_ms() - refused >= REOPEN_MS)) {
+        note[0] = 0;
+        rc = cicfw_moip_open_prefer(m, moip_port, SERVICE_TESTER, &route, 8000u, note, sizeof note);
+        if (rc == -1) { /* a broken connection is worth a second try */
+            note[0] = 0;
+            rc = cicfw_moip_open_prefer(m, moip_port, SERVICE_TESTER, &route, 8000u, note, sizeof note);
+        }
+        was_refused = rc != 0;
+        refused = searched = cicfw_clock_ms();
+        silences = 0;
+        heard = 0;
+        memset(late, 0, sizeof late);
+    }
+    failed(a, was_refused ? CICFW_DIAGC_OPEN + (unsigned)-rc : 0u, "%s", note);
+    return !was_refused;
+}
+
+/* A positive reply repeats part of the request: it tells one read from another of the same service. */
+static int echoes(const unsigned char *req, const CicFwDiagFrame *f)
+{
+    if (f->bytes[0] != (unsigned char)(req[0] + 0x40)) return 0;
+    switch (req[0]) {
+    case 0x22: return f->size > 2u && f->bytes[1] == req[1] && f->bytes[2] == req[2];
+    case 0x19: case 0x1a: case 0x21: case 0x2c: return f->size > 1u && f->bytes[1] == req[1];
+    default: return 1;
+    }
+}
+
+/* One request. A missed reply or a MOST error keeps the session: opening another takes over 2 s. */
+static int exchange(CicFwMoip *m, unsigned target, const unsigned char *req, unsigned n, unsigned timeout,
+                    Answer *a, CicFwDiagFrame *f)
+{
+    int ident = cf_ident(req, n);
+    cicfw_u32 deadline;
+    unsigned guard;
+    a->nrc = 0;
+    if (cicfw_moip_send(m, target, m->tester, req, n, cicfw_clock_ms() + 1000u)) goto lost;
+    deadline = cicfw_clock_ms() + timeout;
+    for (guard = 0; guard < 256u; ++guard) {
+        int r = cicfw_moip_receive(m, f, deadline);
+        if (!r) break;
+        if (r < 0 && m->most_error) {
+            late[target] = 1;
+            failed(a, CICFW_DIAGC_MOST, "ecu=%02X service=%02X MOST error %02X/%02X", target, req[0], m->most_error, m->most_info);
+            return -1;
+        }
+        if (r < 0) goto lost;
+        if (f->source != target || f->target != m->tester || !f->size) continue;
+        if (f->size == 3u && f->bytes[0] == 0x7f && f->bytes[1] == req[0]) {
+            if (f->bytes[2] == 0x78) { deadline = cicfw_clock_ms() + PENDING_MS; continue; }
+            a->nrc = f->bytes[2];
+        } else if (!echoes(req, f)) continue;
+        heard = 1;
+        if (!route) route = m->tester;
+        if (ident) {
+            late[target] = 0;       /* it answers in order: nothing older is left */
+            if (!a->nrc) protocol[target] = (unsigned char)ident;
+        }
+        return a->nrc ? 1 : 0;
+    }
+    late[target] = 1;
+    ++silences;
+    return 2;
+lost:
+    failed(a, CICFW_DIAGC_LOST, "ecu=%02X service=%02X connection lost net=%d", target, req[0], m->network);
+    cicfw_moip_close(m);
+    return -1;
+}
+
+/* A late reply to an earlier read could pass for the answer to the next one. The ECU answers in order, so
+ * once it identifies itself every older reply has gone by. */
+static int settle(CicFwMoip *m, unsigned target, const unsigned char *req, unsigned n, unsigned timeout,
+                  Answer *a, CicFwDiagFrame *f)
+{
+    static const unsigned char ask[2][3] = {{0x1a, 0x80, 0}, {0x22, 0xf1, 0x50}};
+    int kind = protocol[target], r;
+    if (!late[target] || cf_ident(req, n)) return 0;
+    if (!kind) kind = req[0] == 0x17 || req[0] == 0x18 || req[0] == 0x1a || req[0] == 0x21 || (req[0] == 0x14 && n == 3u) ||
+                      (req[0] == 0x2c && (r = req[1], r == 0x10 || r == 0xf0)) ? 1 : 2;
+    r = exchange(m, target, ask[kind - 1], kind == 1 ? 2u : 3u, timeout, a, f);
+    return r == 1 ? 0 : r;
+}
+
+static void run_all(CicFwMoip *m, const Job *j, Answer *a)
+{
+    static CicFwDiagFrame frames[CICFW_DIAGC_ALL_MAX];
+    const unsigned char *req = j->key + 3;
+    int i, n = cicfw_diag_collect(m, j->key[0], req, j->key[2], frames, CICFW_DIAGC_ALL_MAX, j->timeout, j->all);
+    if (n < 0) {
+        failed(a, CICFW_DIAGC_LOST, "ecu=%02X identification lost net=%d", j->key[0], m->network);
+        return;
+    }
+    for (i = 0; i < n; ++i) {
+        const CicFwDiagFrame *f = &frames[i];
+        idents[i].source = (unsigned char)f->source;
+        idents[i].size = (unsigned char)(f->size < CICFW_DIAGC_ALL_BYTES ? f->size : CICFW_DIAGC_ALL_BYTES);
+        memcpy(idents[i].bytes, f->bytes, idents[i].size);
+        if (f->source < 256u && f->bytes[0] != 0x7f) protocol[f->source] = (unsigned char)cf_ident(req, j->key[2]);
+    }
+    if (n) heard = 1;
+    if (n && !route) route = m->tester;
+    a->result = 0;
+    a->nrc = (unsigned)n;
+}
+
 static void run(CicFwMoip *m, const Job *j, Answer *a)
 {
-    static unsigned route;
-    static cicfw_u32 refused;
-    static int was_refused;
     static CicFwDiagFrame f;
-    unsigned at;
+    unsigned at, target = j->key[0];
     a->result = -1;
     a->nrc = a->size = 0;
-    if (m->sock < 0) {
-        char note[400];
-        if (was_refused && cicfw_clock_ms() - refused < REOPEN_MS) return;
-        was_refused = cicfw_moip_open_prefer(m, moip_port, SERVICE_TESTER, &route, 8000u, note, sizeof note) != 0;
-        refused = cicfw_clock_ms();
-        if (was_refused) return;
+    if (j->all) {
+        if (ready(m, a)) run_all(m, j, a);
+        return;
+    }
+    if (j->size == 2u) {        /* no request: only whether there is a connection */
+        if (ready(m, a)) a->result = 0;
+        return;
     }
     for (at = 2; at < j->size; at += 1u + j->key[at]) {
-        a->result = cicfw_diag_query(m, j->key[0], j->key + at + 1, j->key[at], &f, &a->nrc,
-                                     j->timeout, PENDING_MS);
+        const unsigned char *req = j->key + at + 1;
+        if (block_read(req, j->key[at]) && owner[target] != j->client) {
+            f.bytes[0] = 0x7f;
+            f.bytes[1] = req[0];
+            f.bytes[2] = 0x31;
+            f.size = 3;
+            a->nrc = 0x31;
+            a->result = 1;
+            break;
+        }
+        if (!ready(m, a)) { a->result = -1; return; }
+        a->result = settle(m, target, req, j->key[at], j->timeout, a, &f);
+        if (a->result) break;
+        if (defines(req)) owner[target] = 0;
+        a->result = exchange(m, target, req, j->key[at], j->timeout, a, &f);
+        if (defines(req) && (a->result == 0 || a->result == 1)) owner[target] = j->client;
+        if (a->result == 1 && clears_block(req, j->key[at]) && at + 1u + j->key[at] < j->size) continue;
         if (a->result) break;
     }
     if (a->result == 0 || a->result == 1) {
@@ -230,7 +393,7 @@ static unsigned parse(const unsigned char *b, unsigned n, unsigned char *key, un
                       unsigned *background)
 {
     unsigned at = CF_WIRE_REQ_HEAD, i;
-    if (n <= CF_WIRE_REQ_HEAD || b[2] != 'C' || b[3] != 'Q' || b[4] != 1 || !b[6] || b[6] > CICFW_DIAGC_STEPS)
+    if (n < CF_WIRE_REQ_HEAD || b[2] != 'C' || (b[3] != 'Q' && b[3] != 'A') || b[4] != 1 || b[6] > CICFW_DIAGC_STEPS)
         return 0;
     for (i = 0; i < b[6]; ++i) {
         unsigned size;
@@ -241,6 +404,7 @@ static unsigned parse(const unsigned char *b, unsigned n, unsigned char *key, un
         at += size;
     }
     if (at != n) return 0;
+    if (b[3] == 'A' && (b[6] != 1 || !cf_ident(b + CF_WIRE_REQ_HEAD + 1, b[CF_WIRE_REQ_HEAD]))) return 0;
     key[0] = b[5];
     key[1] = b[6];
     memcpy(key + 2, b + CF_WIRE_REQ_HEAD, n - CF_WIRE_REQ_HEAD);
@@ -254,10 +418,10 @@ static unsigned parse(const unsigned char *b, unsigned n, unsigned char *key, un
 }
 
 /* Returns 1 when the answer was a stored one. */
-static int answer(const unsigned char *key, unsigned size, unsigned max_age, unsigned timeout,
-                  unsigned background, Answer *out)
+static int answer(unsigned long id, const unsigned char *key, unsigned size, unsigned max_age, unsigned timeout,
+                  unsigned background, unsigned all, Answer *out)
 {
-    int shared = shareable(key, size), hit = 0;
+    int shared = !all && shareable(key, size), hit = 0;
     Stored *s;
     Job *j = 0;
     unsigned i;
@@ -265,8 +429,8 @@ static int answer(const unsigned char *key, unsigned size, unsigned max_age, uns
     s = shared ? stored(key, size) : 0;
     if (s) {
         unsigned age = cicfw_clock_ms() - s->a.stamp;
-        /* Silence is remembered briefly whatever the client asks; it never replaces a value. */
-        if (s->a.result == 2 ? age < SILENT_MS : max_age && age <= max_age) {
+        /* Silence is remembered briefly, except for a screen that asks for a fresh value. It never replaces a value. */
+        if (s->a.result == 2 ? (background || max_age) && age < SILENT_MS : max_age && age <= max_age) {
             *out = s->a;
             hit = 1;
             goto end;
@@ -285,6 +449,8 @@ static int answer(const unsigned char *key, unsigned size, unsigned max_age, uns
             j->background = background;
             j->since = cicfw_clock_ms();
             j->order = next_order++;
+            j->client = id;
+            j->all = all;
             j->size = size;
             memcpy(j->key, key, size);
             j->state = WAITING;
@@ -305,17 +471,48 @@ end:
     return hit;
 }
 
+/* The replies of "identify all" as one frame. */
+static int send_all_idents(CfSock s, const Answer *a)
+{
+    static unsigned char b[CF_WIRE_ALL_MAX]; /* under all_mx */
+    unsigned i, n = CF_WIRE_REP_HEAD;
+    memset(b, 0, CF_WIRE_REP_HEAD);
+    b[2] = 'C'; b[3] = 'A'; b[4] = 1;
+    b[5] = (unsigned char)a->result;
+    for (i = 0; !a->result && i < a->nrc; ++i) {
+        b[n] = idents[i].source;
+        b[n + 1] = idents[i].size;
+        memcpy(b + n + 2, idents[i].bytes, idents[i].size);
+        n += 2u + idents[i].size;
+    }
+    b[6] = (unsigned char)i;
+    cf_put16(b, n);
+    return cf_send_all(s, b, n);
+}
+
 static void *client(void *arg)
 {
     CfSock s = (CfSock)(size_t)arg;
     unsigned char b[CF_WIRE_REP_MAX > CF_WIRE_REQ_MAX ? CF_WIRE_REP_MAX : CF_WIRE_REQ_MAX], key[KEY_MAX];
     Answer a;
+    unsigned long id;
     int n;
+    pthread_mutex_lock(&mx);
+    id = ++next_client;
+    pthread_mutex_unlock(&mx);
     while ((n = cf_recv_frame(s, b, sizeof b, 0, 0)) > 0) {
         unsigned age, timeout, background, size = parse(b, (unsigned)n, key, &age, &timeout, &background);
         int hit;
         if (!size) break; /* not our protocol, or a request that must not reach the car */
-        hit = answer(key, size, age, timeout, background, &a);
+        if (b[3] == 'A') {
+            pthread_mutex_lock(&all_mx);
+            (void)answer(id, key, size, 0, timeout, background, age && age < 5000u ? age : 400u, &a);
+            n = send_all_idents(s, &a);
+            pthread_mutex_unlock(&all_mx);
+            if (n) break;
+            continue;
+        }
+        hit = answer(id, key, size, age, timeout, background, 0, &a);
         cf_put16(b, CF_WIRE_REP_HEAD + a.size);
         b[2] = 'C'; b[3] = 'R'; b[4] = 1;
         b[5] = (unsigned char)a.result;

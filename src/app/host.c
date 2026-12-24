@@ -372,6 +372,7 @@ int cfw_car_query(unsigned ecu, const CfwCarStep *steps, unsigned count,
     for (i = 0; i < count; ++i) { s[i].bytes = steps[i].bytes; s[i].size = steps[i].size; }
     client.background = !on_screen && !(pressed && cfw_time_ms() - pressed_at < IN_USE_MS);
     rc = cicfw_diagc_query(&client, ecu, s, count, max_age_ms, timeout_ms, &r);
+    if (rc < 0) return rc; /* the reason is for the log of the service */
     reply->size = r.size; reply->nrc = r.nrc; reply->cached = r.cached; reply->age_ms = r.age_ms;
     memcpy(reply->bytes, r.bytes, r.size < sizeof reply->bytes ? r.size : sizeof reply->bytes);
     return rc;

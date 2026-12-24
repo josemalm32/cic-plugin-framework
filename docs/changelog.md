@@ -4,6 +4,20 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.11.0 — shared diagnosis for every app
+
+- `cfwdiagd` keeps its connection when an ECU misses a reply or the CIC reports a MOST error, so the next request does not wait
+  for a new one. Before the next read of that ECU it asks for its identification, which discards a late reply.
+- New in `diagc.h`: `cicfw_diagc_ready` (is there a connection, and why not), `cicfw_diagc_identify_all` (which ECUs are there, in one
+  request), the reason of a failure in `nrc`, and `limit_ms`.
+- A dynamic block belongs to the client that defined it: another one never reads its values by mistake. A refused clear of the
+  block does not end a sequence.
+- `2C F0` (KWP block read with `21 F0`, ECU memory only) is accepted by the allowlist.
+- On a car that offers only one of the testers `F7` and `FA` the search starts with it. With the ignition off the route is looked for
+  again every 30 s.
+- Framework ABI 6: native apps that use the shared service ask for `min_framework=6`. Isolated apps keep 5.
+  See [MOIP API](develop/moip-api.md#shared-service).
+
 ## 0.10.1 — priority and pace of the shared diagnosis
 
 - `cfwdiagd` sends the requests of the app in use first. The ones in background use the gaps and wait 300 ms at most for their turn

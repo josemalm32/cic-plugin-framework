@@ -25,7 +25,8 @@ touched (see [Allowlist](#allowlist)).
 
 A MOIP session serves one client. When more than one app may ask, use the shared service: `cfwdiagd`, installed by CFW in
 `/mnt/hbdebug/cicfw/`, owns the only session and apps talk to it on loopback. Header:
-[`include/cicfw/diagc.h`](../../include/cicfw/diagc.h). Compile `src/diag/client.c` and `src/diag/moip.c` into the app.
+[`include/cicfw/diagc.h`](../../include/cicfw/diagc.h). Compile `src/diag/client.c` and `src/diag/moip.c` into the app and ask for
+`min_framework=6`. An isolated app uses `cfw_car_query` instead.
 
 ```c
 static const unsigned char coolant[] = {0x2c, 0x10, 0x00, 0x05};
@@ -48,13 +49,25 @@ cicfw_diagc_close(&c);
 | Isolated apps | `cfw_car_query` sets the priority: first while the app is on full screen or up to 30 s after a press on its BMW list or page, background otherwise |
 | Equal requests | clients asking the same while it waits or runs get the same answer |
 | Stored answers | returned when younger than `max_age_ms`; `cached` and `age_ms` tell it. `0` always asks the car |
-| Failures | a timeout or a lost session is reported as such, never replaced by an old value. A silent ECU is not asked the same again for 2 s |
-| Sequences | up to three steps run with nothing in between, e.g. define a dynamic block and read it |
-| Never shared | tester present, clear, and a lone read of a dynamic block (`21 F0..FF`, `22 F2xx/F3xx`). A clear empties the stored answers |
+| Failures | a timeout or a lost session is reported as such, never replaced by an old value. A silent ECU is not asked the same again for 2 s, unless a client of the screen asks with `max_age_ms = 0` |
+| Missed reply or MOST error | the session stays open. Before the next request that ECU identifies itself, so a late reply is never taken for another value |
+| Connection | `cicfw_diagc_ready` opens it and gives a text for the log. A query opens it too |
+| ECUs of the car | `cicfw_diagc_identify_all` sends `1A 80` to `EF` or `22 F1 50` to `DF` and returns every reply |
+| Sequences | up to three steps run with nothing in between, e.g. clear a dynamic block, define it and read it. A refused clear does not end it |
+| Dynamic blocks | `21 F0..FF` and `22 F2xx/F3xx` are read only for the client that defined the block last; any other gets NRC `31` without a request to the car |
+| Never shared | tester present, clear, and a lone read of a dynamic block. A clear empties the stored answers |
 | Allowlist | the same, checked by the client and again by the service |
 | Clients | up to 12 connections |
 
 Results: `0` positive, `1` negative (`nrc`), `2` the ECU did not answer, `-1` refused, cancelled or no service.
+With `-1`, `nrc` is the reason and the bytes a text for the log:
+
+| `nrc` | Meaning |
+|---|---|
+| `CICFW_DIAGC_NO_SERVICE` | refused, cancelled, or `cfwdiagd` cannot be reached |
+| `CICFW_DIAGC_MOST` | MOST error; only this request failed |
+| `CICFW_DIAGC_LOST` | the connection to the car ended during the request; the next one opens it again |
+| `CICFW_DIAGC_OPEN` + 1, 2, 3 | no connection: failed, network off, registry not ready |
 
 ## Which control units answer
 
@@ -240,6 +253,7 @@ entry is still tried, and the result `-3` is reserved for the default.
 `cicfw_moip_open_auto` does not assume that the car offers `06/F7`. It opens `F7`, `FA`, `F4` and then every other
 `06/E0`..`06/FE` instance of the registry, and sends read-only identification to `12`, `40` and `10`:
 
+- When the registry offers only one of `F7` and `FA`, that one goes first.
 - `F7` or `FA` is used as soon as any of the three ECUs answers; a negative reply counts.
 - Another tester is used when `12` answers, or else the first one that got any reply.
 - `*route` receives the tester. Keep it and pass it again: later opens skip the search.

@@ -27,17 +27,29 @@ typedef int CfSock;
 /* Wire format, big-endian, every frame preceded by its u16 length (length included).
  * Request: "CQ" 1, target, steps, u32 max_age_ms, u16 timeout_ms, then {u8 size, bytes} per step.
  *          The top bit of timeout_ms marks a background request; an older service only sees a long timeout.
- * Reply:   "CR" 1, result (0 1 2, FF = error), nrc, cached, u32 age_ms, reply bytes. */
+ *          Without steps: open the connection to the car, the reply has a text.
+ * Reply:   "CR" 1, result (0 1 2, FF = error), nrc, cached, u32 age_ms, reply bytes.
+ *          FF: nrc is the reason (CICFW_DIAGC_*) and the bytes are a text.
+ * Identify all: "CA" 1 with one step, max_age_ms = idle_ms; its reply is "CA" 1, result (0, FF), count, 0, u32 0,
+ *          then {source, size, bytes} per ECU. */
 #define CF_WIRE_REQ_HEAD 13u
 #define CF_WIRE_REP_HEAD 12u
 #define CF_WIRE_BACKGROUND 0x8000u
 #define CF_WIRE_REQ_MAX (CF_WIRE_REQ_HEAD + CICFW_DIAGC_STEPS * (1u + CICFW_DIAGC_STEP_MAX))
+#define CF_WIRE_ALL_MAX (CF_WIRE_REP_HEAD + CICFW_DIAGC_ALL_MAX * (2u + CICFW_DIAGC_ALL_BYTES))
 #define CF_WIRE_REP_MAX (CF_WIRE_REP_HEAD + CICFW_DIAG_MAX)
 
 static void cf_put16(unsigned char *b, unsigned v) { b[0] = (unsigned char)(v >> 8); b[1] = (unsigned char)v; }
 static void cf_put32(unsigned char *b, unsigned v) { cf_put16(b, v >> 16); cf_put16(b + 2, v & 0xffffu); }
 static unsigned cf_get16(const unsigned char *b) { return (unsigned)b[0] << 8 | b[1]; }
 static unsigned cf_get32(const unsigned char *b) { return cf_get16(b) << 16 | cf_get16(b + 2); }
+
+/* Identification of an ECU: 1 KWP, 2 UDS, 0 any other request. */
+static int cf_ident(const unsigned char *r, unsigned n)
+{
+    if (n == 2u && r[0] == 0x1a && r[1] == 0x80) return 1;
+    return n == 3u && r[0] == 0x22 && r[1] == 0xf1 && r[2] == 0x50 ? 2 : 0;
+}
 
 /* 1 readable, 0 timeout, -1 error. */
 static int cf_readable(CfSock s, unsigned ms)

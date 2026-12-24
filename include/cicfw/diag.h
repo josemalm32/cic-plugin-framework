@@ -64,7 +64,7 @@ cicfw_u32 cicfw_clock_ms(void);
  * 1A (KWP ident), 21 (KWP local id), 22 (read DID), 17/18 (KWP read DTC),
  * 19 (UDS read DTC), 3E (tester present), 2C 01/03 on F2xx/F3xx (dynamic
  * DID in ECU RAM, used by BMW STATUS_BLOCK jobs), 2C 10 <id16>... (KWP DDE
- * live values, up to 16 ids). Everything else, notably
+ * live values, up to 16 ids), 2C F0 (KWP block read with 21 F0, ECU RAM). Everything else, notably
  * 10, 11, 14, 27, 2E, 2F, 30, 31, 34-37, 3B, 85, is refused. */
 int cicfw_diag_allowed(const unsigned char *req, unsigned size);
 
