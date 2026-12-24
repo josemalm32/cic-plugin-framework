@@ -134,8 +134,18 @@ slot_changes() {
   fi
  done
 }
+# Connector ids: $DIR/menu/connector holds the one of CFW (written by the USB installer) and the
+# entries take the next ones. HmiMain keeps its apps by id, so two entries cannot share one.
+CONN=0
+[ -f "$DIR/menu/connector" ] && read CONN < "$DIR/menu/connector"
+case "$CONN" in ''|*[!0-9]*) CONN=0;; esac
 for R in $SLOTS; do
  "$V" tmpl "$PAY/slot.manifest" "$WANT/$R.manifest" - - "$R" || { echo "SLOT_BUILD_FAIL $R"; return 1; }
+ if [ "$CONN" -gt 0 ]; then
+  CONN=$((CONN + 1))
+  mv -f "$WANT/$R.manifest" "$WANT/$R.id0" && "$V" setid "$WANT/$R.id0" "$WANT/$R.manifest" "$CONN" &&
+  rm -f "$WANT/$R.id0" || { echo "SLOT_ID_FAIL $R"; return 1; }
+ fi
 done
 slot_changes
 if [ "$SCHG" = 1 ]; then

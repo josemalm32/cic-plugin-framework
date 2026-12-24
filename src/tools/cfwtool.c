@@ -5,6 +5,8 @@
  *   cfwtool sysreboot    -> sync + sysmgr_reboot() (reinicio limpio del CIC)
  *   cfwtool tmpl IN OUT MENU TITLE NAME -> copia IN a OUT sustituyendo @MENU@,
  *                         @TITLE@ y @NAME@ (entradas por plugin; el CIC no trae sed)
+ *   cfwtool setid IN OUT N -> copia IN a OUT con N entre <id> y </id> (conector del manifiesto)
+ *   cfwtool hmibuild FILE  -> escribe el build de HmiMain, p. ej. B0909-500-0920E
  * C89, sin dependencias fuera de libc.
  */
 #include <stdio.h>
@@ -114,8 +116,73 @@ static int tmpl(const char *in, const char *out, const char *menu, const char *t
     return fclose(f) == 0 ? 0 : 1;
 }
 
+static int setid(const char *in, const char *out, const char *id)
+{
+    static char buf[16384];
+    FILE *f = fopen(in, "rb");
+    size_t n;
+    char *a, *b;
+    int ok;
+    if (!f)
+        return 1;
+    n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    if (n == sizeof buf - 1 || !*id || strspn(id, "0123456789") != strlen(id) ||
+        !(a = strstr(buf, "<id>")) || !(b = strstr(a, "</id>")))
+        return 1;
+    a += 4;
+    f = fopen(out, "wb");
+    if (!f)
+        return 1;
+    ok = fwrite(buf, 1, (size_t)(a - buf), f) == (size_t)(a - buf);
+    ok = fputs(id, f) >= 0 && ok;
+    ok = fputs(b, f) >= 0 && ok;
+    return fclose(f) == 0 && ok ? 0 : 1;
+}
+
+/* "Bdddd-ddd-ddddX Build " */
+static int is_build(const char *p)
+{
+    static const char mask[] = "B####-###-####@ Build ";
+    int i;
+    for (i = 0; mask[i]; ++i) {
+        if (mask[i] == '#' ? p[i] < '0' || p[i] > '9'
+            : mask[i] == '@' ? p[i] < 'A' || p[i] > 'Z' : p[i] != mask[i])
+            return 0;
+    }
+    return 1;
+}
+
+static int hmibuild(const char *path)
+{
+    enum { LEN = 22 };
+    static char buf[65536 + LEN];
+    size_t keep = 0, n, i;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 1;
+    while ((n = fread(buf + keep, 1, 65536, f)) > 0) {
+        n += keep;
+        for (i = 0; i + LEN <= n; ++i)
+            if (buf[i] == 'B' && is_build(buf + i)) {
+                printf("%.15s\n", buf + i);
+                fclose(f);
+                return 0;
+            }
+        keep = n < LEN - 1 ? n : LEN - 1;
+        memmove(buf, buf + n - keep, keep);
+    }
+    fclose(f);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 5 && !strcmp(argv[1], "setid"))
+        return setid(argv[2], argv[3], argv[4]);
+    if (argc == 3 && !strcmp(argv[1], "hmibuild"))
+        return hmibuild(argv[2]);
     if (argc == 7 && strcmp(argv[1], "tmpl") == 0) {
         int a;
         for (a = 4; a < 7; ++a) { /* plugin.ini con CRLF */
@@ -151,6 +218,6 @@ int main(int argc, char **argv)
         return 0;
 #endif
     }
-    fprintf(stderr, "uso: cfwtool rmdir DIR | verify A B | sysreboot | tmpl IN OUT MENU TITLE NAME\n");
+    fprintf(stderr, "uso: cfwtool rmdir DIR | verify A B | sysreboot | tmpl IN OUT MENU TITLE NAME | setid IN OUT N | hmibuild FILE\n");
     return 2;
 }

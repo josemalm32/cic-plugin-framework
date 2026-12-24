@@ -6,8 +6,9 @@ extern "C" {
 #endif
 /* TerminalUI events as HmiMain serialises them for a Parcel handler (frameworks without
  * addHandlerWithMap: B0909, B1003, B1009). Integers are big-endian, a bool is one byte (0 / 255).
- *   key:            [u16 action]             u32 key  [u8 released, u8 longpress]
+ *   key:            [u16 action]             [u8 longpress, u8 released]  u32 key
  *   focus, visible: [u16 component, u16 event]  u8 value
+ * HmiMain walks its Map by hash bucket ((id ror 4) % 17), so field 13 comes first, then 12, then 11.
  * The ids are there when the event reached the app as a message. B1009 sends the two flags;
  * B0909 and B1003 send the key alone, once per press. */
 #define CF_PARCEL_NONE    0

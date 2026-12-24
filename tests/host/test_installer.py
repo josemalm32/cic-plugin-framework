@@ -41,7 +41,7 @@ class InstallerTests(unittest.TestCase):
         self.alt = t / 'hbuser/f30/ro/Plugins'
         pay = self.usb / 'CFW'
         pay.mkdir(parents=True)
-        for n, data in (('CFW.so', b'so1'), ('CFW.xml', b'<x/>'), ('CFW.manifest', b'<m/>'),
+        for n, data in (('CFW.so', b'so1'), ('CFW.xml', b'<x/>'), ('CFW.manifest', b'<m><id>0</id></m>'),
                         ('runtime.so', b'rt1'), ('libcicfw-gfx.so', b'gfx1'),
                         ('LVGL-LICENCE.txt', b'MIT'), ('cfwdiagd', b'diag1'), ('cicfw-app', b'app1'),
                         ('pkg.sh', b'#!/bin/sh\n')):
@@ -64,6 +64,8 @@ class InstallerTests(unittest.TestCase):
         script = script.replace('EFS=/mnt/EFS_RO', 'EFS="%s"' % self.efs.as_posix())
         script = script.replace('@ABI@', '4')
         script = script.replace('HBUSER=/mnt/hbuser', 'HBUSER="%s/hbuser"' % t.as_posix())
+        script = script.replace('HMI=/usr/Hmi/bin/HmiMain', 'HMI="%s/HmiMain"' % t.as_posix())
+        script = script.replace('MAN=/tmp/cfw_manifest', 'MAN="%s/cfw_manifest"' % t.as_posix())
         script = script.replace('V=/tmp/cfwtool', 'V="%s/cfwtool"' % t.as_posix())
         script = script.replace('WANT="$DIR/.slots"', 'WANT="%s/slots"' % t.as_posix())
         script = script.replace('PROG=/tmp/cfw_progress', 'PROG="%s/progress"' % t.as_posix())
@@ -125,7 +127,7 @@ class InstallerTests(unittest.TestCase):
     def slot_payload(self):
         pay = self.usb / 'CFW'
         (pay / 'slot.xml').write_bytes(b'<p applicationType="@MENU@" text="@TITLE@"/>')
-        (pay / 'slot.manifest').write_bytes(b'<name>@NAME@</name><file>Plugins/CFW/CFW.so</file>'
+        (pay / 'slot.manifest').write_bytes(b'<name>@NAME@</name><id>0</id><file>Plugins/CFW/CFW.so</file>'
                                             b'<DescFile>entries/@NAME@.xml</DescFile>')
 
     def prepare_worker(self):
@@ -397,6 +399,45 @@ class InstallerTests(unittest.TestCase):
         rc, log = self.run_installer(DF_FREE='80')
         self.assertEqual(rc, 0, log)
         self.assertIn('UP_TO_DATE_NO_REBOOT', log)
+
+    def ids(self, base):
+        import re
+        return [int(re.search(rb'<id>(\d+)</id>', (base / n / (n + '.manifest')).read_bytes()).group(1))
+                for n in ['CFW'] + ['R%02d' % i for i in range(16)]]
+
+    def test_connector_ids_by_hmi_build(self):
+        # The build string sits across a read block; other text looks like one.
+        def hmi(build):
+            (self.t / 'HmiMain').write_bytes(b'B0909-500-0920 B' + b'\0' * (65536 - 26) + build + b' Build 84 - Rev')
+        self.add_app('one')
+        for build in (b'B1009-500-1019C', b'B1107-501-1123L', b'B1008-515-0831B', b'B0903-500-0846A'):
+            hmi(build)
+            rc, log = self.run_installer()
+            self.assertEqual(rc, 0, log)
+            self.assertIn('HMI_BUILD %s CONNECTOR 0' % build.decode(), log)
+            self.assertEqual(self.ids(self.flash.parent), [0] * 17)
+        for build in (b'B0909-500-0920E', b'B1003-500-0947B'):
+            hmi(build)
+            rc, log = self.run_installer()
+            self.assertEqual(rc, 0, log)
+            self.assertIn('HMI_BUILD %s CONNECTOR 138' % build.decode(), log)
+            self.assertEqual(self.ids(self.flash.parent), list(range(138, 155)))
+            self.assertEqual(self.ids(self.alt), list(range(138, 155)))
+        self.assertIn('UP_TO_DATE_NO_REBOOT', log)
+        self.assertEqual((self.hdd / 'menu/connector').read_text().strip(), '138')
+        self.assertFalse(list((self.t / 'slots').glob('*.id0')))
+
+    def test_connector_txt_and_unknown_build(self):
+        rc, log = self.run_installer()
+        self.assertEqual(rc, 0, log)
+        self.assertIn('HMI_BUILD ? CONNECTOR 0', log)
+        (self.usb / 'CFW/connector.txt').write_bytes(b'200\r\n')
+        rc, log = self.run_installer()
+        self.assertEqual(self.ids(self.flash.parent), list(range(200, 217)))
+        (self.usb / 'CFW/connector.txt').write_bytes(b'abc')
+        rc, log = self.run_installer()
+        self.assertIn('CONNECTOR_IGNORED', log)
+        self.assertEqual(self.ids(self.flash.parent), [0] * 17)
 
     def test_slots_skipped_when_flash_full(self):
         self.slot_payload()

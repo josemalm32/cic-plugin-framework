@@ -45,7 +45,7 @@ delete on an incomplete declaration or a different C++ allocator.
 `addHandlerWithMap` is missing from the C13/2010 framework; keep capability detection
 and the Parcel handlers path (`src/bootstrap/input_parcel.c`). In B1009-500-1019C the action 112 of
 `CTerminalUIState::onKeyInputEvent` goes through `CRemoteAppAction` like any button and 0x08ce78c4 writes
-the Map fields in order: 11 as u32, 12 and 13 as one byte; for an event, fields 4 and 23 as one byte. Do not impose that export as a dependency of the loader.
+the Map fields in the order of its hash buckets, `(id ror 4) % 17`: 13 and 12 (long press, released) as one byte (0 or 255), then 11 as u32; for an event, fields 4 and 23 as one byte. Do not impose that export as a dependency of the loader.
 updateModel must not be executed from create before the adapter has been started.
 
 ## Use in this repository (`src/cic/cic_plugin_abi.h`)

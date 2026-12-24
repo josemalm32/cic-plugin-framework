@@ -33,6 +33,8 @@ EFS=/mnt/EFS_RO
 PLUG=$EFS/Hmi/data/ro/Plugins
 TARGET="$PLUG/CFW"
 HBUSER=/mnt/hbuser
+HMI=/usr/Hmi/bin/HmiMain
+MAN=/tmp/cfw_manifest
 V=/tmp/cfwtool
 PROG=/tmp/cfw_progress
 SPL=/tmp/cfwsplash
@@ -238,8 +240,25 @@ inst "$PAY/pkg.sh" "$DIR/pkg.sh" 755 || { flush; exit 82; }
 
 # ---- 2b. flash ----
 prog "50 INSTALANDO PLUGIN CFW / INSTALLING CFW PLUGIN"
+# Connector id of the manifests. HmiMain gives an app with id 0 a free one from B1009 on; the 2009
+# builds up to B1008 load it but leave it out of the menus ("Application had no valid id."). There
+# CFW takes 138 and R00..R15 the next ones: every app needs its own, AA and CarPlay use 124 and 137.
+# CFW/connector.txt with a number on the stick sets another first id (0 = automatic).
+CONN=0
+BUILD=$("$V" hmibuild "$HMI" 2>/dev/null)
+case "$BUILD" in
+ B0909-500-*|B091[0-2]-500-*|B100[1-8]-500-*) CONN=138;;
+esac
+if [ -f "$PAY/connector.txt" ]; then
+ CN=; read CN < "$PAY/connector.txt"
+ CN=${CN%%[!0-9]*}
+ if [ -n "$CN" ]; then CONN=$CN; else echo "CONNECTOR_IGNORED (digits only)"; fi
+fi
+echo "HMI_BUILD ${BUILD:-?} CONNECTOR $CONN"
+"$V" setid "$PAY/CFW.manifest" "$MAN" "$CONN" || { echo CONNECTOR_FAILED; flush; exit 86; }
+src() { case "$1" in manifest) echo "$MAN";; *) echo "$PAY/CFW.$1";; esac; }
 PCHG=0
-for S in so xml manifest; do "$V" verify "$TARGET/CFW.$S" "$PAY/CFW.$S" || PCHG=1; done
+for S in so xml manifest; do "$V" verify "$TARGET/CFW.$S" "$(src $S)" || PCHG=1; done
 if [ "$PCHG" = 1 ]; then
  # Espacio: la flash del CIC suele ir al 99 %. Sin df legible se sigue con aviso.
  # Sin case dentro de $( ): el pdksh del CIC no lo parsea (syntax error `;;').
@@ -254,12 +273,12 @@ if [ "$PCHG" = 1 ]; then
  mkdir -p "$TARGET" || OK=0
  for S in so xml manifest; do
   [ "$OK" = 1 ] || break
-  cp "$PAY/CFW.$S" "$TARGET/.CFW.$S.new" && "$V" verify "$TARGET/.CFW.$S.new" "$PAY/CFW.$S" || OK=0
+  cp "$(src $S)" "$TARGET/.CFW.$S.new" && "$V" verify "$TARGET/.CFW.$S.new" "$(src $S)" || OK=0
  done
  if [ "$OK" = 1 ]; then
   for S in so xml manifest; do
    chmod 555 "$TARGET/.CFW.$S.new"
-   mv -f "$TARGET/.CFW.$S.new" "$TARGET/CFW.$S" && "$V" verify "$TARGET/CFW.$S" "$PAY/CFW.$S" || OK=0
+   mv -f "$TARGET/.CFW.$S.new" "$TARGET/CFW.$S" && "$V" verify "$TARGET/CFW.$S" "$(src $S)" || OK=0
   done
  fi
  rm -f "$TARGET"/.CFW.*.new
@@ -275,6 +294,7 @@ mkdir -p "$DIR/menu" || exit 82
 for F in slots.sh cfwtool slot.xml slot.manifest; do
  inst "$PAY/$F" "$DIR/menu/$F" 755 || exit 82
 done
+echo "$CONN" > "$DIR/menu/connector" || exit 82   # slots.sh, also without the USB
 rm -f "$DIR"/menu/R0[0-3].so  # pre-0.9 per-entry copies of the bootstrap
 # ---- 2c. apps del USB ----
 # newer A B: 0 si la versión A es mayor que B. Solo números separados por puntos
@@ -349,7 +369,7 @@ prog "85 COMPROBANDO / CHECKING"
 for ALT in "$HBUSER"/*/ro/Plugins; do
  [ -d "$ALT" ] || continue
  mkdir -p "$ALT/CFW" || { echo "ALT_DIR_FAIL $ALT"; continue; }
- for S in xml manifest; do inst "$PAY/CFW.$S" "$ALT/CFW/CFW.$S" 644; done
+ for S in xml manifest; do inst "$(src $S)" "$ALT/CFW/CFW.$S" 644; done
  ls -l "$ALT/CFW"
 done
 ls -l "$TARGET" "$DIR"

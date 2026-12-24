@@ -7,18 +7,18 @@ static int val(unsigned n,const char *s,unsigned ev,unsigned *v) { return cf_inp
 int main(void)
 {
     unsigned v=7;
-    /* B1009: id, key, released, longpress */
-    assert(key(8,"\0\160\0\0\0\10\0\0")==CF_PARCEL_EVENT && k.key==8 && k.pressed==1 && k.steps==1);
-    assert(key(8,"\0\160\0\0\0\10\377\0")==CF_PARCEL_EVENT && !k.pressed);
-    assert(key(8,"\0\160\0\0\0\10\1\0")==CF_PARCEL_EVENT && !k.pressed);
-    assert(key(8,"\0\160\0\0\0\10\377\377")==CF_PARCEL_NONE); /* long release, as with the Map */
-    assert(key(8,"\0\160\0\3\0\15\0\0")==CF_PARCEL_EVENT && k.key==13 && k.steps==3 && k.pressed==1);
-    assert(key(8,"\0\160\0\0\0\16\0\0")==CF_PARCEL_EVENT && k.key==14 && k.steps==1);
-    assert(key(8,"\0\161\0\0\0\10\0\0")==CF_PARCEL_NONE); /* another action */
-    assert(key(8,"\0\160\0\0\0\10\5\0")==CF_PARCEL_NONE);
+    /* B1009: id, longpress, released, key */
+    assert(key(8,"\0\160\0\0\0\0\0\10")==CF_PARCEL_EVENT && k.key==8 && k.pressed==1 && k.steps==1);
+    assert(key(8,"\0\160\0\377\0\0\0\10")==CF_PARCEL_EVENT && k.key==8 && !k.pressed);
+    assert(key(8,"\0\160\377\0\0\0\0\10")==CF_PARCEL_EVENT && k.pressed==1); /* held */
+    assert(key(8,"\0\160\377\377\0\0\0\10")==CF_PARCEL_NONE); /* long release, as with the Map */
+    assert(key(8,"\0\160\0\0\0\3\0\15")==CF_PARCEL_EVENT && k.key==13 && k.steps==3 && k.pressed==1);
+    assert(key(8,"\0\160\0\0\0\0\0\16")==CF_PARCEL_EVENT && k.key==14 && k.steps==1);
+    assert(key(8,"\0\161\0\0\0\0\0\10")==CF_PARCEL_NONE); /* another action */
+    assert(key(8,"\0\160\0\5\0\0\0\10")==CF_PARCEL_NONE);
     /* the same without the id */
-    assert(key(6,"\0\0\0\2\377\0")==CF_PARCEL_EVENT && k.key==2 && !k.pressed);
-    assert(key(6,"\0\2\0\16\0\0")==CF_PARCEL_EVENT && k.key==14 && k.steps==2);
+    assert(key(6,"\0\377\0\0\0\2")==CF_PARCEL_EVENT && k.key==2 && !k.pressed);
+    assert(key(6,"\0\0\0\2\0\16")==CF_PARCEL_EVENT && k.key==14 && k.steps==2);
     /* B1003 / B0909: the key alone */
     assert(key(6,"\0\160\0\0\0\10")==CF_PARCEL_PRESS && k.key==8 && k.pressed==1);
     assert(key(6,"\0\160\0\0\0\15")==CF_PARCEL_EVENT && k.key==13 && k.steps==1);

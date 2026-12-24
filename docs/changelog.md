@@ -4,6 +4,13 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.11.5 — menu entries on 2009 CICs and iDrive on 2010 CICs
+
+- CFW and its apps appear in the menus of HmiMain builds from B0909 to B1008 (B0909-500-0920E, B1003-500-0947B). Those builds
+  leave out an app whose connector id is 0. The USB installer reads the build and gives CFW and each entry an id of its own.
+  `CFW/connector.txt` sets another first id. See [installing](user/install.md#menu-entries-on-2009-cics).
+- The iDrive controller works in fullscreen apps on B1009 builds (C13): the key came after its two flags, not before them.
+
 ## 0.11.4 — the overlay returns after repeated reverse gear
 
 - Reverse gear engaged again soon after the overlay came back was taken for the MENU key, and the overlay stayed hidden. Now it

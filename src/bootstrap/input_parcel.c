@@ -10,14 +10,16 @@ int cf_input_parcel_key(const unsigned char *data,unsigned size,unsigned action,
     unsigned released=0,longpress=0,key;
     uint32_t packed;
     if (!data || !out) return CF_PARCEL_NONE;
-    /* 6 bytes are either id + key or key + flags. The high half of a key is its detent
-     * count, never as large as an action id. */
+    /* 6 bytes are either id + key or flags + key. Two flags never read as an action id. */
     if (size==8u || (size==6u && be16(data)==action)) {
         if (be16(data)!=action) return CF_PARCEL_NONE;
         data+=2; size-=2u;
     }
     if (size!=4u && size!=6u) return CF_PARCEL_NONE;
-    if (size==6u && (!flag(data[4],&released) || !flag(data[5],&longpress))) return CF_PARCEL_NONE;
+    if (size==6u) {
+        if (!flag(data[0],&longpress) || !flag(data[1],&released)) return CF_PARCEL_NONE;
+        data+=2;
+    }
     packed=(uint32_t)be16(data)<<16 | be16(data+2);
     key=be16(data+2);
     if ((key==CICFW_KEY_CW || key==CICFW_KEY_CCW) && !be16(data))

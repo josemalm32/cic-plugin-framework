@@ -55,6 +55,13 @@ that you removed does not come back by itself. Install it again, or go back to a
 | `APP_INSTALL_FAILED` | the new app is not installed; the reason is in the next line |
 | `APP_UPDATE_FAILED` | the previous version stays active; the reason is in the next line |
 
+### Menu entries on 2009 CICs
+
+HmiMain builds from B0909 to B1008 only list an app in their menus if its connector id is not 0. The installer reads the build of
+the CIC and gives CFW the id 138 and its app entries 139 to 154. On the other builds the id stays 0 and HmiMain chooses it.
+`CFWINSTALL.TXT` shows both: `HMI_BUILD B0909-500-0920E CONNECTOR 138`. Do not edit the manifests: two apps with the same id
+replace each other.
+
 ## Files on the stick that change what the installer does
 
 | File | Effect |
@@ -62,6 +69,7 @@ that you removed does not come back by itself. Install it again, or go back to a
 | `CFW/logs_only` (empty) | only export logs to `CFWLOGS/`; nothing is installed and the CIC does not reboot |
 | `CFW/uninstall` (empty) | remove CFW: flash entries, runtime and menu files. Apps, their data and logs are **kept** |
 | `CFW/uninstall` + `CFW/uninstall_apps` | remove CFW and the whole `/mnt/hbdebug/cicfw/` folder, including apps, data and logs |
+| `CFW/connector.txt` with a number | connector id of CFW; the app entries take the sixteen next ones. `0` leaves the choice to HmiMain |
 | `cicfw-noautostart` (empty, at the root) | apps with autostart do not start while the stick is inserted |
 
 ## Logs
@@ -82,7 +90,7 @@ happens. Archive `CFWLOGS/` before the next export, which reuses the same names.
 
 | Symptom | What to check |
 |---|---|
-| No CFW entry at all | `REMOTE_HMI=aktiv`; the three files in `Plugins/CFW/` |
+| No CFW entry at all | `REMOTE_HMI=aktiv`; the three files in `Plugins/CFW/`; the `HMI_BUILD` line in `CFWINSTALL.TXT` (see [2009 CICs](#menu-entries-on-2009-cics)) |
 | An app entry is missing | at most sixteen app entries; wait a few seconds after installing; `entries/Rnn.xml` exists on the HDD |
 | The CIC reboots in a loop after installing an app | put `cicfw-noautostart` on a stick and insert it, then remove or update that app |
 | `EFS_FULL_NO_CHANGE`, `BACKUP_FAILED_NO_CHANGE`, `REMOUNT_RW_FAIL_NO_CHANGE` | flash was not touched; the HDD part may already be updated |
