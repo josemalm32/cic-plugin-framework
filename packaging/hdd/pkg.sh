@@ -100,6 +100,7 @@ install)
         n=${d##*/}
         [ "$n" = active ] || [ "$n" = "$ver" ] || rm -rf "$d"
     done
+    rm -f "$root/removed/$id"
     rm -f "$root/autostart.fail"   # app nueva: el autoarranque vuelve a intentarse
     result="ok install $id $ver"
     ;;
@@ -108,6 +109,9 @@ remove)
     [ -n "$id" ] || fail args
     [ -d "$apps/$id" ] || fail not-installed
     phase remove
+    # The USB installer does not bring back what the user removed.
+    [ -d "$root/removed" ] || mkdir "$root/removed"
+    : > "$root/removed/$id"
     # Drop active first: the runtime stops listing the app at once.
     rm -f "$apps/$id/active" || fail remove
     rm -f "$root/autostart.fail"

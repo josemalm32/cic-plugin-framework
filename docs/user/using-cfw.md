@@ -33,7 +33,7 @@ CFW shows `Restart CIC (apply changes)` only when:
 - an update changes the name of the app or its BMW section,
 - a BMW menu entry had to be written to flash, for example because the flash was almost full before.
 
-The [USB installer](install.md#app-updates) updates installed apps by itself when the stick has CFW and a higher app version.
+The [USB installer](install.md#app-updates) installs new apps and updates the installed ones by itself when the stick has CFW.
 Without it, updating works the same way from **Options > Update to**. Removing an app keeps only its data folder.
 
 Versions are compared for equality only: a different version on the USB is offered as an update, whether it is newer or older.

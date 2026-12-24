@@ -4,6 +4,12 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.11.3 — new apps install from the USB
+
+- The USB installer also installs the apps on the stick that are not in the CIC. Before it only updated the installed ones.
+- An app removed from Settings > CFW does not come back with the next USB: install it from that menu.
+  See [installing](user/install.md#app-updates).
+
 ## 0.11.2 — isolated apps always start by themselves
 
 - Two short trips in a row left the apps with `autostart=1` without starting until another app was installed. Isolated apps

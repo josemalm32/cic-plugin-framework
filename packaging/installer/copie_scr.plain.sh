@@ -20,8 +20,8 @@
 # Informe solo en el USB: CFWINSTALL.TXT. No toca AAP ni ningún otro plugin.
 # Progreso en pantalla con CFW/cfwsplash (cicfw-gfx --progress, LVGL sobre el
 # layermanager, como aapsplash): lee /tmp/cfw_progress y se cierra solo.
-# Las apps ya instaladas se actualizan si USB /plugins/<id> trae una versión mayor.
-# Las nuevas no se instalan aquí: Ajustes > CFW.
+# Instala las apps nuevas de USB /plugins/<id> y actualiza las que traen una versión mayor.
+# Una app borrada desde Ajustes > CFW no vuelve sola: se reinstala desde ese menú.
 PATH=/bin:/usr/bin:/sbin:/usr/sbin:/opt/bin:/mnt/EFS_RO/opt/bin:/mnt/EFS_RO/bin:/proc/boot
 export PATH
 umask 022
@@ -276,7 +276,7 @@ for F in slots.sh cfwtool slot.xml slot.manifest; do
  inst "$PAY/$F" "$DIR/menu/$F" 755 || exit 82
 done
 rm -f "$DIR"/menu/R0[0-3].so  # pre-0.9 per-entry copies of the bootstrap
-# ---- 2c. apps ya instaladas ----
+# ---- 2c. apps del USB ----
 # newer A B: 0 si la versión A es mayor que B. Solo números separados por puntos
 # (hasta 4); cualquier otra forma no se compara y se deja al usuario.
 newer() {
@@ -299,15 +299,19 @@ newer() {
  done
  return 1
 }
-# Nunca instala una app que no esté, ni baja de versión. Un fallo deja la app
+# Nunca baja de versión ni repone una app borrada por el usuario (removed/<id>, pkg.sh). Un fallo deja la app
 # anterior (pkg.sh activa al final) y no detiene la instalación de CFW.
 update_apps() {
  for SRC in "$USB"/plugins/*; do
   [ -f "$SRC/plugin.ini" ] || continue
   AID=${SRC##*/}
-  [ -f "$DIR/apps/$AID/active" ] || { echo "APP_NOT_INSTALLED $AID (Settings > CFW)"; continue; }
-  HAVE=; read HAVE < "$DIR/apps/$AID/active"
-  HAVE=${HAVE%%[!A-Za-z0-9._-]*}
+  HAVE=
+  if [ -f "$DIR/apps/$AID/active" ]; then
+   read HAVE < "$DIR/apps/$AID/active"
+   HAVE=${HAVE%%[!A-Za-z0-9._-]*}
+  elif [ -f "$DIR/removed/$AID" ]; then
+   echo "APP_REMOVED_BY_USER $AID (Settings > CFW)"; continue
+  fi
   IID=; IVER=; IMIN=0
   while IFS='=' read K VAL; do
    case "$K" in
@@ -318,15 +322,17 @@ update_apps() {
   done < "$SRC/plugin.ini"
   [ "$IID" = "$AID" ] && [ -n "$IVER" ] || { echo "APP_SKIP_BAD_INI $AID"; continue; }
   [ "$IVER" = "$HAVE" ] && { echo "APP_SAME $AID $HAVE"; continue; }
-  newer "$IVER" "$HAVE" || { echo "APP_KEPT $AID $HAVE (USB $IVER)"; continue; }
+  [ -z "$HAVE" ] || newer "$IVER" "$HAVE" || { echo "APP_KEPT $AID $HAVE (USB $IVER)"; continue; }
   [ "${IMIN:-0}" -le "$ABI" ] || { echo "APP_NEEDS_CFW $AID $IVER"; continue; }
-  prog "60 ACTUALIZANDO / UPDATING $AID $IVER"
+  if [ -n "$HAVE" ]; then prog "60 ACTUALIZANDO / UPDATING $AID $IVER"
+  else prog "60 INSTALANDO / INSTALLING $AID $IVER"; fi
   /bin/sh "$DIR/pkg.sh" install "$SRC" "$AID" "$IVER"
-  NOW=; read NOW < "$DIR/apps/$AID/active"
+  NOW=; [ -f "$DIR/apps/$AID/active" ] && read NOW < "$DIR/apps/$AID/active"
   if [ "$NOW" = "$IVER" ]; then
-   echo "APP_UPDATED $AID $HAVE -> $IVER"; CHANGED=1
+   if [ -n "$HAVE" ]; then echo "APP_UPDATED $AID $HAVE -> $IVER"; else echo "APP_INSTALLED $AID $IVER"; fi
+   CHANGED=1
   else
-   echo "APP_UPDATE_FAILED $AID $HAVE"
+   if [ -n "$HAVE" ]; then echo "APP_UPDATE_FAILED $AID $HAVE"; else echo "APP_INSTALL_FAILED $AID $IVER"; fi
    WHY=; [ -f "$DIR/pkg.status" ] && read WHY < "$DIR/pkg.status"; echo "  $WHY"
   fi
  done

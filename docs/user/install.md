@@ -41,16 +41,18 @@ The installer writes its report to `CFWINSTALL.TXT` on the stick. It never touch
 
 ### App updates
 
-An app is updated only if it is already installed and the version on the stick is higher. Install new apps, or go back to an older
-version, from **Settings > CFW**. `CFWINSTALL.TXT` reports one line per app folder on the stick:
+The installer installs the apps on the stick that are not in the CIC and updates the ones with a higher version on the stick. An app
+that you removed does not come back by itself. Install it again, or go back to an older version, from **Settings > CFW**. `CFWINSTALL.TXT` reports one line per app folder on the stick:
 
 | Line | Meaning |
 |---|---|
+| `APP_INSTALLED id version` | new app installed |
 | `APP_UPDATED id old -> new` | updated |
 | `APP_SAME` | the same version is installed |
 | `APP_KEPT` | the installed version is newer, or the versions are not plain numbers |
-| `APP_NOT_INSTALLED` | not installed: install it from Settings > CFW |
+| `APP_REMOVED_BY_USER` | you removed it: install it from Settings > CFW |
 | `APP_NEEDS_CFW` | the app needs a newer CFW |
+| `APP_INSTALL_FAILED` | the new app is not installed; the reason is in the next line |
 | `APP_UPDATE_FAILED` | the previous version stays active; the reason is in the next line |
 
 ## Files on the stick that change what the installer does
