@@ -13,6 +13,7 @@ TESTS = {
     "test_requests": ["tests/host/test_requests.c", "src/runtime/requests.c"],
     "test_logquota": ["tests/host/test_logquota.c", "src/runtime/logquota.c"],
     "test_focus": ["tests/host/test_focus.c", "src/runtime/focus.c"],
+    "test_autoguard": ["tests/host/test_autoguard.c", "src/runtime/autoguard.c"],
     "test_camguard": ["tests/host/test_camguard.c", "src/runtime/camguard.c"],
     "test_input_map": ["tests/host/test_input_map.c", "src/bootstrap/input_map.c", "src/runtime/input.c"],
     "test_input_parcel": ["tests/host/test_input_parcel.c", "src/bootstrap/input_parcel.c", "src/runtime/input.c"],
@@ -55,6 +56,8 @@ def main() -> int:
         if name in ("cfwdiagd", "diagc_tool"):
             extra = ["-std=gnu99"]
             libs = ["-lws2_32", "-static"] if os.name == "nt" else ["-lpthread"]
+        if name == "test_autoguard":
+            extra = ["-std=gnu99"]
         if name == "test_notice":
             extra = ["-Wno-pedantic"]
         if name in ("test_gfx_qnx", "test_gfx_swap") and os.name == "nt":

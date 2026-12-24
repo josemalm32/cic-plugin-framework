@@ -96,16 +96,17 @@ leaves it in `out/pkg/usb/plugins/native-demo`.
 For services that must run without opening the menu (Android Auto autoconnect). The bootstrap creates a thread in the
 factory that waits 10 s and uses `PluginApp::post` to request a runtime load on the HMI thread without `open`. If the HDD
 is missing it retries every 5 s, up to 36 times. After the first capability notice from the bootstrap (even if zero),
-the runtime opens native modules with `autostart=1`; opening one that is already started reuses the instance.
+the runtime opens native modules and isolated apps with `autostart=1`; opening one that is already started reuses the instance.
 
 Safeguards against a restart loop from a broken module:
 
 - An empty file `cicfw-noautostart` at the USB root disables autostart while the USB is visible at `/fs/usb0` or `/fs/usb1`.
   Manual opening stays available.
-- `cicfw/autostart.fail` counts autostart boots that did not stay up for 2 min. After 2 in a row autostart is disabled
-  and the CFW label warns. Installing, updating or deleting any plugin (`pkg.sh`) clears the counter.
+- `cicfw/autostart.fail` counts the boots with autostarted **native** modules that did not stay up for 2 min. After 2 in a row
+  they are not autostarted and the CFW label warns. Installing, updating or deleting any plugin (`pkg.sh`) clears the counter.
 - It is one global counter and does not identify which module failed. Search `autostart` in `framework.log` and match the id
-  with the plugin log. If the timer cannot be scheduled the counter is removed so the system is not locked out.
+  with the plugin log. If the thread that measures the time cannot start the counter is removed so the system is not locked out.
+- Isolated apps (`type=app`) neither count nor are blocked: their process has its own limit of restarts.
 
 ## HDD layout
 

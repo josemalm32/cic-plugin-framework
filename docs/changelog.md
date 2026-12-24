@@ -4,6 +4,12 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.11.2 — isolated apps always start by themselves
+
+- Two short trips in a row left the apps with `autostart=1` without starting until another app was installed. Isolated apps
+  no longer count for that protection nor are blocked by it. It stays for native modules, which run inside the BMW interface.
+- The time a boot must last is measured on a thread of its own, not by the BMW interface.
+
 ## 0.11.1 — less to send to the screen
 
 - The graphics provider writes only the hidden screen buffer, which is the one the next update shows. It wrote both. A new page

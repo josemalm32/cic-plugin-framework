@@ -12,6 +12,7 @@
 #include "runtime/requests.h"
 #include "runtime/log.h"
 #include "runtime/language.h"
+#include "runtime/autoguard.h"
 #include "runtime/camguard.h"
 #include "runtime/focus.h"
 #include "runtime/notice.h"
@@ -41,7 +42,7 @@ int spawnl(int mode, const char *path, const char *arg0, ...);
 #define CF_AUTO_MAX       2u      /* tantos seguidos -> autostart desactivado */
 #define CF_AUTO_STABLE_MS 120000u /* 2 min sin reinicio = arranque estable */
 #define CF_FRAMEWORK_ABI 6u /* 4: shared plugin logging and child capture; 5: type=app; 6: shared diagnosis for native apps */
-#define CF_VERSION_TEXT "CFW 0.11.1"
+#define CF_VERSION_TEXT "CFW 0.11.2"
 
 static const char *const kUsbRoots[] = { "/fs/usb0/plugins", "/fs/usb1/plugins" };
 /* Archivo vacío en la raíz del USB: no arrancar módulos native al encender. */
@@ -334,37 +335,9 @@ static int native_changed(void)
 
 /* ---- Autoarranque de módulos native (plugin.ini autostart=1) ---- */
 
-static unsigned read_count(const char *path)
-{
-    char b[8];
-    unsigned v = 0;
-    int f = open(path, O_RDONLY), n, i;
-    if (f < 0)
-        return 0;
-    n = read(f, b, sizeof b);
-    close(f);
-    for (i = 0; i < n && b[i] >= '0' && b[i] <= '9'; ++i)
-        v = v * 10 + (unsigned)(b[i] - '0');
-    return v;
-}
-
-static void write_count(const char *path, unsigned v)
-{
-    char b[2];
-    int f = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (f < 0)
-        return;
-    b[0] = (char)('0' + (v > 9 ? 9 : v));
-    b[1] = 10; /* '\n' */
-    write(f, b, 2);
-    fsync(f); /* un reinicio por watchdog no debe perder la cuenta */
-    close(f);
-}
-
-static void autostart_stable(void)
+static void autostart_stable(void) /* thread of autoguard.c */
 {
     rt_lock();
-    unlink(CF_AUTO_FAIL);
     rlog("autostart", "stable");
     rt_unlock();
 }
@@ -387,12 +360,17 @@ static int open_module(const CfEntry *e)
     return cf_mod_open(e->p.id, e->dir, e->p.entry);
 }
 
+/* Isolated apps run in their own process, with their own limit of restarts: neither do they
+ * count as a failed boot nor are they blocked by one. */
 static void autostart(void)
 {
-    unsigned i, want = 0, tries;
+    unsigned i, native = 0, want = 0;
     for (i = 0; i < (unsigned)g_menu.ninstalled; ++i)
-        if (g_inst[i].p.type != CF_TYPE_EXEC && g_inst[i].p.autostart)
+        if (g_inst[i].p.type != CF_TYPE_EXEC && g_inst[i].p.autostart) {
             ++want;
+            if (g_inst[i].p.type != CF_TYPE_APP) ++native;
+        }
+    if (!native) unlink(CF_AUTO_FAIL);
     if (!want)
         return;
     for (i = 0; i < sizeof kNoAuto / sizeof kNoAuto[0]; ++i)
@@ -400,16 +378,17 @@ static void autostart(void)
             rlog("autostart", "skipped: cicfw-noautostart on USB");
             return;
         }
-    tries = read_count(CF_AUTO_FAIL);
-    if (tries >= CF_AUTO_MAX) {
-        g_auto_blocked = 1;
-        rlog("autostart", "blocked after failed boots");
-        return;
+    if (native) {
+        if (cf_autoguard_blocked(CF_AUTO_FAIL, CF_AUTO_MAX)) {
+            g_auto_blocked = 1;
+            rlog("autostart", "native modules blocked after failed boots");
+        } else
+            cf_autoguard_begin(CF_AUTO_FAIL, CF_AUTO_STABLE_MS, autostart_stable);
     }
-    write_count(CF_AUTO_FAIL, tries + 1);
     for (i = 0; i < (unsigned)g_menu.ninstalled; ++i) {
         const CfEntry *e = &g_inst[i];
         if (e->p.type != CF_TYPE_EXEC && e->p.autostart &&
+            !(g_auto_blocked && e->p.type != CF_TYPE_APP) &&
             e->p.min_framework <= CF_FRAMEWORK_ABI) {
             int s = open_module(e);
             if (s >= 0) cf_mod_language(s, language);
@@ -417,8 +396,6 @@ static void autostart(void)
         }
     }
     if (cf_mod_data_mask()) cf_hmi_post(sync_data, 0);
-    if (cf_hmi_post(autostart_stable, CF_AUTO_STABLE_MS) != 0)
-        unlink(CF_AUTO_FAIL); /* sin temporizador no se puede medir: no bloquear */
 }
 
 /* Como el instalador de AA (dspload sysreboot): sync + reinicio limpio del CIC. */

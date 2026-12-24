@@ -56,8 +56,9 @@ connects to a phone).
 
 If a broken app makes the CIC reboot:
 
-- CFW stops autostarting after two boots in a row that did not last two minutes, and the CFW label warns about it. Installing,
-  updating or deleting any app clears that counter.
+- Isolated apps (`type=app`, such as BMW Alerts) run apart from the BMW interface. They always start, also after short trips.
+- For the other apps CFW stops autostarting after two boots in a row that did not last two minutes, and the CFW label warns
+  about it. Installing, updating or deleting any app clears that counter.
 - An empty file `cicfw-noautostart` at the root of an inserted USB stick disables autostart while the stick is in.
 
 ## Common messages
