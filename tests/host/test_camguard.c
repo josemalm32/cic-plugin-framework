@@ -101,7 +101,41 @@ int main(void)
     cf_cam_visibility(&c, 1, t);                                   /* the view comes right back: MENU was the user's */
     assert(run(&c, 11, &t) == CF_CAM_HIDE && c.bounced == 1);
     run(&c, 15, &t);
-    assert(run(&c, 15, &t) == CF_CAM_NONE && !c.took);
+    assert(run(&c, 15, &t) == CF_CAM_NONE && !c.took && c.waiting);
+    for (i = 0; i < 11; ++i) assert(run(&c, 15, &t) == CF_CAM_NONE);
+    assert(run(&c, 15, &t) == CF_CAM_SHOW && !c.waiting);          /* quiet for 3 s: one more try */
+    cf_cam_visibility(&c, 1, t);
+    assert(run(&c, 11, &t) == CF_CAM_HIDE && c.bounced == 1);      /* bounced again: it is the MENU key */
+    cf_cam_hidden(&c);
+    for (i = 0; i < 40; ++i) assert(run(&c, 15, &t) == CF_CAM_NONE);
+    assert(run(&c, 11, &t) == CF_CAM_HIDE && c.took == 0);         /* and a later view changes nothing */
+
+    /* Parking: reverse in and out many times, any pause, always ends with the overlay back. */
+    {
+        int rest, gap, n, k, up;
+        for (rest = 9; rest <= 15; rest += 6)
+            for (gap = 1; gap <= 40; ++gap) {
+                PDC_START();
+                cf_cam_hidden(&c); up = 0;
+                #define TICK(app) do { int a_ = run(&c, app, &t); \
+                    if (a_ == CF_CAM_HIDE) { cf_cam_hidden(&c); up = 0; } \
+                    if (a_ == CF_CAM_SHOW) { cf_cam_visibility(&c, 1, t); up = 1; } } while (0)
+                for (n = 0; n < 8; ++n) {
+                    for (k = 0; k < 12; ++k) TICK(11);
+                    assert(!up);
+                    for (k = 0; k < gap; ++k) TICK(rest);
+                }
+                for (k = 0; k < 16; ++k) TICK(rest);
+                if (!up) printf("lost: rest=%d gap=%d\n", rest, gap);
+                assert(up);
+            }
+    }
+    PDC_START();                                                   /* the user leaves while it waits */
+    run(&c, 15, &t); assert(run(&c, 15, &t) == CF_CAM_SHOW);
+    cf_cam_visibility(&c, 1, t); assert(run(&c, 11, &t) == CF_CAM_HIDE); cf_cam_hidden(&c);
+    run(&c, 15, &t); run(&c, 15, &t); assert(c.waiting);
+    run(&c, 6, &t); assert(!c.waiting);
+    for (i = 0; i < 20; ++i) assert(run(&c, 15, &t) == CF_CAM_NONE);
     PDC_START();                                                   /* the menu for one tick, then home */
     run(&c, 15, &t);
     assert(run(&c, 9, &t) == CF_CAM_SHOW);

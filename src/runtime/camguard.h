@@ -27,6 +27,8 @@ typedef struct CfCam {
     int page;             /* the plugin's page has the focus: only from HmiMain's events */
     int reopen;           /* with SHOW: the page must be opened again, or no key reaches the module */
     int bounced;          /* this view came right after a reopening */
+    int waiting;          /* bounced: the overlay is due once no view has come for a while */
+    int retried;          /* that second chance was used */
     int vis;              /* last overlay visibility seen: -1 unknown, 0 hidden, 1 visible */
     long lost_ms, gone_ms, reopen_ms;
 } CfCam;
@@ -43,6 +45,8 @@ void cf_cam_init(CfCam *cam, const CfCamBuild *build);
 int cf_cam_app(const CfCam *cam, CfCamRead read);
 /* Record the overlay visibility the module was told about. */
 void cf_cam_visibility(CfCam *cam, unsigned visible, long now);
+/* The guard hid the overlay itself: not a focus loss. */
+void cf_cam_hidden(CfCam *cam);
 /* Record a focus event of the plugin's page, also one that is held back. */
 void cf_cam_page(CfCam *cam, unsigned focused);
 /* One poll tick (about 250 ms). HIDE: a view came up. SHOW: it is gone and AA-style resume applies. */

@@ -4,6 +4,13 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.11.4 — the overlay returns after repeated reverse gear
+
+- Reverse gear engaged again soon after the overlay came back was taken for the MENU key, and the overlay stayed hidden. Now it
+  returns after 3 s without a camera or PDC view. If the view comes back at once a second time, the overlay stays hidden.
+- The guard's own hiding no longer counts as a focus loss, which could show the overlay again and again.
+- A module that ignores the hidden event while it starts gets it again, so it does not stay over the camera or PDC view.
+
 ## 0.11.3 — new apps install from the USB
 
 - The USB installer also installs the apps on the stick that are not in the CIC. Before it only updated the installed ones.

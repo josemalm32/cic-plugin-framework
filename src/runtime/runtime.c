@@ -42,7 +42,7 @@ int spawnl(int mode, const char *path, const char *arg0, ...);
 #define CF_AUTO_MAX       2u      /* tantos seguidos -> autostart desactivado */
 #define CF_AUTO_STABLE_MS 120000u /* 2 min sin reinicio = arranque estable */
 #define CF_FRAMEWORK_ABI 6u /* 4: shared plugin logging and child capture; 5: type=app; 6: shared diagnosis for native apps */
-#define CF_VERSION_TEXT "CFW 0.11.3"
+#define CF_VERSION_TEXT "CFW 0.11.4"
 
 static const char *const kUsbRoots[] = { "/fs/usb0/plugins", "/fs/usb1/plugins" };
 /* Archivo vacío en la raíz del USB: no arrancar módulos native al encender. */
@@ -173,6 +173,8 @@ static CfCam g_cam;
 static CfFocus g_focus;   /* what the screen owner was told; lets a key bring the overlay back */
 static int g_cam_state;   /* 0 not tried, 1 armed, -1 off (no row for this HmiMain build) */
 static int g_cam_polling;
+static int g_cam_rehide;  /* hidden during the module's first second, which it may ignore: tell it again */
+#define CF_MOD_START_MS 1250L
 
 static long mono_ms(void)
 {
@@ -234,10 +236,11 @@ static void cam_poll(void)
         rlog("camera guard", "view on screen: overlay hidden");
         if (g_cam.vis != 0)
             cf_mod_event(g_full, CICFW_MOD_EV_VISIBILITY, 0, 0);
-        cf_cam_visibility(&g_cam, 0, now);
+        cf_cam_hidden(&g_cam);
+        g_cam_rehide = now - (long)g_enter_ms < CF_MOD_START_MS;
         cf_focus_set(&g_focus, 0);
     } else if (act == CF_CAM_SHOW) {
-        g_entering = 0;
+        g_entering = g_cam_rehide = 0;
         if (g_cam.reopen && !g_native_page) {
             /* The page lost the focus to the view: open it again, or its keys never come back. */
             rlog("camera guard", "view gone: overlay back, page opened again");
@@ -250,6 +253,12 @@ static void cam_poll(void)
         cf_mod_event(g_full, CICFW_MOD_EV_VISIBILITY, 1, 0);
         cf_cam_visibility(&g_cam, 1, now);
         cf_focus_set(&g_focus, 1);
+    } else if (g_cam_rehide && now - (long)g_enter_ms >= CF_MOD_START_MS) {
+        g_cam_rehide = 0;
+        if (g_cam.vis == 0) {
+            rlog("camera guard", "overlay hidden again after its start");
+            cf_mod_event(g_full, CICFW_MOD_EV_VISIBILITY, 0, 0);
+        }
     }
     rt_unlock();
     if (cf_hmi_post(cam_poll, CF_CAM_TICK_MS) != 0) {
@@ -798,6 +807,7 @@ static void mod_enter(int slot)
     g_menu.page = CF_PAGE_MODULE;
     g_enter_ms = (unsigned long)mono_ms();
     g_entering = 1;
+    g_cam_rehide = 0;
     cf_focus_reset(&g_focus);
     cam_start();
     rlog("enter", held_by_me() ? "pending" : "trigger");

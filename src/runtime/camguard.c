@@ -5,6 +5,8 @@
 #define VIEW_HIGH 13
 #define LOSS_WINDOW_MS 3000L
 #define HOLD_MS        2000L
+#define BOUNCE_MS      1200L   /* car: the view came back 0.3-0.9 s after the page was opened over it */
+#define QUIET_MS       3000L   /* time without a view before the overlay is tried again after a bounce */
 #define GONE_TICKS     2
 #define APP_MAIN_MENU  15
 
@@ -58,7 +60,7 @@ void cf_cam_init(CfCam *cam, const CfCamBuild *build)
 {
     cam->build = build;
     cam->view = cam->off = cam->took = 0;
-    cam->page = cam->reopen = cam->bounced = 0;
+    cam->page = cam->reopen = cam->bounced = cam->waiting = cam->retried = 0;
     cam->home = cam->app_before = -1;
     cam->vis = -1;
     cam->lost_ms = cam->gone_ms = cam->reopen_ms = 0;
@@ -74,8 +76,16 @@ int cf_cam_app(const CfCam *cam, CfCamRead read)
 void cf_cam_visibility(CfCam *cam, unsigned visible, long now)
 {
     cam->vis = visible ? 1 : 0;
-    if (!visible)
+    if (visible)
+        cam->waiting = 0;
+    else
         cam->lost_ms = now ? now : 1L;
+}
+
+void cf_cam_hidden(CfCam *cam)
+{
+    cam->vis = 0;
+    cam->lost_ms = 0;
 }
 
 void cf_cam_page(CfCam *cam, unsigned focused)
@@ -88,16 +98,23 @@ int cf_cam_keeps(const CfCam *cam)
     return cam->view && cam->took;
 }
 
+static int show(CfCam *cam, long now)
+{
+    cam->took = cam->waiting = 0;
+    /* A page opened under the view never comes to the front by itself (car, AA 2026-12-22). */
+    cam->reopen = !cam->page || cam->home < 0;
+    if (cam->reopen)
+        cam->reopen_ms = now ? now : 1L;
+    return CF_CAM_SHOW;
+}
+
 /* The view is gone and the overlay was its: is the user still where the overlay belongs? */
 static int back_home(const CfCam *cam, int app)
 {
     if (app < 0 || cam->home < 0 || app == cam->home)
         return 1;
     /* The view's focus loss had already moved HmiMain here, so this is no sign of the user leaving. */
-    if (app != cam->app_before)
-        return 0;
-    /* Main menu again after a view that came right back over the reopened page: it was the MENU key. */
-    return !(cam->bounced && app == APP_MAIN_MENU);
+    return app == cam->app_before;
 }
 
 int cf_cam_step(CfCam *cam, int app, long now)
@@ -109,13 +126,24 @@ int cf_cam_step(CfCam *cam, int app, long now)
             return CF_CAM_NONE;
         cam->view = 1;
         cam->gone_ms = 0;
-        cam->bounced = cam->reopen_ms && now - cam->reopen_ms < LOSS_WINDOW_MS;
+        cam->bounced = cam->reopen_ms && now - cam->reopen_ms < BOUNCE_MS;
+        if (!cam->bounced && !cam->waiting)
+            cam->retried = 0;
         cam->reopen_ms = 0;
         /* The overlay was up or just starting, or its focus loss came just before (reverse gear: ~1.3 s). */
-        cam->took = cam->vis != 0 || (cam->lost_ms && now - cam->lost_ms < LOSS_WINDOW_MS);
+        cam->took = cam->waiting || cam->vis != 0 || (cam->lost_ms && now - cam->lost_ms < LOSS_WINDOW_MS);
         return CF_CAM_HIDE;
     }
     if (!cam->view) {
+        if (cam->waiting && app >= 0) {
+            if (!back_home(cam, app))
+                cam->waiting = 0;   /* the user went somewhere else */
+            else if (app == cam->home || now - cam->gone_ms >= QUIET_MS) {
+                cam->retried = 1;
+                return show(cam, now);
+            }
+            return CF_CAM_NONE;
+        }
         if (app >= 0) {
             cam->app_before = app;
             if (cam->home < 0 && cam->vis == 1)
@@ -129,13 +157,13 @@ int cf_cam_step(CfCam *cam, int app, long now)
     cam->gone_ms = now ? now : 1L;
     /* Another application in front after the view: the user left, the overlay stays hidden. */
     if (cam->took && back_home(cam, app)) {
-        cam->took = 0;
-        /* A page opened under the view never comes to the front by itself (car, AA 2026-12-22). */
-        cam->reopen = !cam->page || cam->home < 0;
-        if (cam->reopen)
-            cam->reopen_ms = cam->gone_ms;
-        return CF_CAM_SHOW;
-    }
+        if (!cam->bounced || app != APP_MAIN_MENU)
+            return show(cam, now);
+        /* The view came right back and left the main menu: reverse gear again, or the MENU key. Opening the
+         * page at once would loop, so wait for a quiet moment, once. A second bounce is the MENU key. */
+        cam->waiting = !cam->retried;
+    } else
+        cam->waiting = 0;
     cam->took = 0;
     return CF_CAM_NONE;
 }

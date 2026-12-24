@@ -44,7 +44,8 @@ because the focus event may not come back after a phone call.
 Camera and PDC: HmiMain sends no event for them. While a module owns the screen the runtime polls
 the active application (views 11 to 13) every 250 ms, sends `id=0` when a view comes up and `id=1`
 when it is gone, unless the user left meanwhile. If the page lost the focus to the view, the runtime opens it
-again before `id=1`. A "visible" from the focus path inside or 2 s after
+again before `id=1`. If the view comes back at once and leaves the main menu in front, the runtime waits 3 s without
+a view and tries once more. A module opened less than 1.25 s before the view gets `id=0` twice. A "visible" from the focus path inside or 2 s after
 a view is held back. Only on HmiMain builds listed in `runtime/camguard.c`; elsewhere the module
 gets just the focus events. The module needs no code for it.
 
