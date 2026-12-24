@@ -1,7 +1,7 @@
 #ifndef CICFW_DIAGC_H
 #define CICFW_DIAGC_H
 /* Shared ECU diagnosis: client of cfwdiagd, the CFW process that owns the only MOIP
- * session. Several apps may ask at the same time: requests are queued, equal ones that
+ * session. Several apps may ask at the same time: requests are queued and paced, equal ones that
  * are waiting share one answer, and an answer younger than max_age_ms is returned
  * without asking the car. Full reference: docs/develop/moip-api.md.
  *
@@ -23,6 +23,9 @@ typedef struct {
     unsigned port;              /* 0 = CICFW_DIAGC_PORT */
     const char *path;           /* service to start when nobody listens; NULL = do not start it */
     const volatile int *cancel; /* optional: a nonzero value ends the call in progress */
+    /* CFW 0.10.1. 1 = nobody is waiting for the value on the screen: the request leaves the car to the
+     * others first. May change between calls. */
+    unsigned background;
 } CicFwDiagClient;
 
 /* Steps run in order with nothing in between, e.g. define a dynamic block and read it. */

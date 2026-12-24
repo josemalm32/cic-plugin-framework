@@ -4,6 +4,14 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.10.1 — priority and pace of the shared diagnosis
+
+- `cfwdiagd` sends the requests of the app in use first. The ones in background use the gaps and wait 300 ms at most for their turn
+  behind the screen.
+- Pause of 10 ms between requests to the car, and of 100 ms between two in background.
+- An isolated app needs no change: CFW knows whether it is in use. Other clients set `background` in `CicFwDiagClient`.
+  See [MOIP API](develop/moip-api.md#shared-service).
+
 ## 0.10.0 — isolated apps
 
 - `type=app`: an app in C built with a free GCC, without the QNX toolchain, that CFW runs in its own process. A crash or a hang

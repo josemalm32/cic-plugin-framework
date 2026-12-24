@@ -70,7 +70,7 @@ static int connect_service(CicFwDiagClient *c)
 }
 
 static int build(unsigned char *b, unsigned target, const CicFwDiagStep *steps, unsigned count,
-                 unsigned max_age, unsigned timeout)
+                 unsigned max_age, unsigned timeout, int background)
 {
     unsigned i, n = CF_WIRE_REQ_HEAD;
     if (!steps || !count || count > CICFW_DIAGC_STEPS || target > 0xffu) return -1;
@@ -88,7 +88,7 @@ static int build(unsigned char *b, unsigned target, const CicFwDiagStep *steps, 
     b[5] = (unsigned char)target;
     b[6] = (unsigned char)count;
     cf_put32(b + 7, max_age);
-    cf_put16(b + 11, timeout > 0xffffu ? 0xffffu : timeout);
+    cf_put16(b + 11, (timeout > 0x7fffu ? 0x7fffu : timeout) | (background ? CF_WIRE_BACKGROUND : 0u));
     return (int)n;
 }
 
@@ -96,7 +96,7 @@ int cicfw_diagc_query(CicFwDiagClient *c, unsigned target, const CicFwDiagStep *
                       unsigned max_age_ms, unsigned timeout_ms, CicFwDiagReply *out)
 {
     unsigned char b[CF_WIRE_REP_MAX > CF_WIRE_REQ_MAX ? CF_WIRE_REP_MAX : CF_WIRE_REQ_MAX];
-    int n = build(b, target, steps, count, max_age_ms, timeout_ms), fresh = c->sock < 0;
+    int n = build(b, target, steps, count, max_age_ms, timeout_ms, c->background != 0), fresh = c->sock < 0;
     memset(out, 0, sizeof *out);
     if (n < 0) return -1;
     if (fresh && connect_service(c)) return -1;

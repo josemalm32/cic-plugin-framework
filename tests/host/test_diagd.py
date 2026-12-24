@@ -14,6 +14,7 @@ class Car:
 
     def __init__(self, delay=0.15):
         self.delay, self.log, self.sessions, self.open = delay, [], [], 0
+        self.times = []
         self.count = 0
         self.srv = socket.socket(); self.srv.bind(('127.0.0.1', 0)); self.srv.listen(8)
         self.port = self.srv.getsockname()[1]
@@ -49,8 +50,11 @@ class Car:
                 if q in (b'\x1a\x80', b'\x22\xf1\x50'):
                     a = bytes([q[0] + 0x40]) + q[1:] + b'\x01'
                 else:
+                    start = time.perf_counter()
+                    self.times.append((start, start + self.delay))
                     self.log.append((ecu, q.hex()))
-                    time.sleep(self.delay)
+                    while time.perf_counter() < start + self.delay: time.sleep(0.001)
+                    self.times[-1] = (start, time.perf_counter())
                     self.count += 1
                     a = bytes([q[0] + 0x40]) + q[1:3] + bytes([self.count])
                 if ecu != 0x12: continue                       # nobody there
@@ -75,8 +79,8 @@ def main():
     exe = [str(OUT / ('cfwdiagd' + EXT)), '-p', str(car.port), '-l', str(port)]
     d = subprocess.Popen(exe)
 
-    def ask(req, repeat=1, pause=0, age=0, timeout=1000, ecu='12'):
-        p = subprocess.run([str(OUT / ('diagc_tool' + EXT)), *map(str, (port, repeat, pause, age, timeout)), ecu, req],
+    def ask(req, repeat=1, pause=0, age=0, timeout=1000, ecu='12', back=False):
+        p = subprocess.run([str(OUT / ('diagc_tool' + EXT)), *map(str, (port, repeat, pause, age, timeout)), ecu, req, *(['b'] if back else [])],
                            capture_output=True, text=True, timeout=60)
         return p.stdout.splitlines()
 
@@ -100,6 +104,31 @@ def main():
             for i, q in enumerate(part):
                 if q == '2c03f303':
                     check(part[i + 1][:8] == '2c01f303' and part[i + 2] == '22f303', 'sequence not interrupted', part)
+        # Priority and pace. `start` = when each request reached the car, `end` = when it answered.
+        car.delay = 0.04
+        def run(*what):
+            at = len(car.log)
+            with ThreadPoolExecutor(8) as pool:
+                got = [f.result() for f in [pool.submit(ask, **w) for w in what]]
+            check(all(x.startswith('rc=0') for g in got for x in g), 'answers', got)
+            return [(q.upper(), *t) for (_, q), t in zip(car.log[at:], car.times[at:])]
+        gaps = lambda r: [b[1] - a[2] for a, b in zip(r, r[1:])]
+        r = run(dict(req='22F101', repeat=25))
+        # The clock of Windows moves in steps of 16 ms: single pauses may look shorter.
+        check(sum(gaps(r)) / len(gaps(r)) >= 0.008, 'pause between requests', gaps(r))
+        r = run(dict(req='22F102', repeat=8, back=True))
+        check(min(gaps(r)) >= 0.08, 'longer pause in background', gaps(r))
+        # Six background apps that never stop asking, against one on the screen.
+        r = run(dict(req='22F103', repeat=50), *[dict(req='22F1%02X' % i, repeat=6, back=True) for i in range(0x20, 0x26)])
+        front = [i for i, x in enumerate(r) if x[0] == '22F103']
+        between = [b - a - 1 for a, b in zip(front, front[1:])]
+        check(max(between) <= 1, 'the screen waits for one request at most', between)
+        check(sum(between) >= 6, 'background not starved', between)
+        check(sum(between) * 2 <= len(front), 'the screen gets most of the time', between)
+        # Several apps in background and one on the screen: nobody is lost.
+        r = run(dict(req='22F106', repeat=30, age=0), *[dict(req='22F1%02X' % i, back=True) for i in range(0x10, 0x14)])
+        check(len({x[0] for x in r}) == 5, 'every request sent', r)
+        car.delay = 0.15
         before = len(car.log)
         ask('22F303', repeat=2, age=5000)
         check(len(car.log) - before == 2, 'lone dynamic block is not stored')

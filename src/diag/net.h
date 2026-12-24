@@ -26,9 +26,11 @@ typedef int CfSock;
 
 /* Wire format, big-endian, every frame preceded by its u16 length (length included).
  * Request: "CQ" 1, target, steps, u32 max_age_ms, u16 timeout_ms, then {u8 size, bytes} per step.
+ *          The top bit of timeout_ms marks a background request; an older service only sees a long timeout.
  * Reply:   "CR" 1, result (0 1 2, FF = error), nrc, cached, u32 age_ms, reply bytes. */
 #define CF_WIRE_REQ_HEAD 13u
 #define CF_WIRE_REP_HEAD 12u
+#define CF_WIRE_BACKGROUND 0x8000u
 #define CF_WIRE_REQ_MAX (CF_WIRE_REQ_HEAD + CICFW_DIAGC_STEPS * (1u + CICFW_DIAGC_STEP_MAX))
 #define CF_WIRE_REP_MAX (CF_WIRE_REP_HEAD + CICFW_DIAG_MAX)
 

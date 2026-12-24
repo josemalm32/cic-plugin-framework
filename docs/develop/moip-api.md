@@ -42,7 +42,10 @@ cicfw_diagc_close(&c);
 |---|---|
 | Start and end | the first client starts the process; it ends after 60 s without clients |
 | Session | tester `FA` first, so it does not disturb apps with their own `F7` session; released after 15 s without requests |
-| Queue | one request to the car at a time, in order of arrival |
+| Queue | one request to the car at a time; in order of arrival among those of the same priority |
+| Priority | requests of the screen go first. One with `client.background = 1` goes when the screen has been quiet for 50 ms, or once it has waited 300 ms. An equal request of the screen raises the one that waits |
+| Pace | at least 10 ms between requests, and 100 ms between two in background |
+| Isolated apps | `cfw_car_query` sets the priority: first while the app is on full screen or up to 30 s after a press on its BMW list or page, background otherwise |
 | Equal requests | clients asking the same while it waits or runs get the same answer |
 | Stored answers | returned when younger than `max_age_ms`; `cached` and `age_ms` tell it. `0` always asks the car |
 | Failures | a timeout or a lost session is reported as such, never replaced by an old value. A silent ECU is not asked the same again for 2 s |

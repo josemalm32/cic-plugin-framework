@@ -346,6 +346,12 @@ static void finish_jobs(void)
 
 /* ---- car ---- */
 
+#define IN_USE_MS 30000u /* after a press on its BMW list or page the app counts as in use */
+static volatile int on_screen, pressed;
+static volatile uint32_t pressed_at;
+
+static void touched(void) { pressed_at = cfw_time_ms(); pressed = 1; }
+
 int cfw_car_query(unsigned ecu, const CfwCarStep *steps, unsigned count,
                   uint32_t max_age_ms, uint32_t timeout_ms, CfwCarReply *reply)
 {
@@ -364,6 +370,7 @@ int cfw_car_query(unsigned ecu, const CfwCarStep *steps, unsigned count,
         ready = 1;
     }
     for (i = 0; i < count; ++i) { s[i].bytes = steps[i].bytes; s[i].size = steps[i].size; }
+    client.background = !on_screen && !(pressed && cfw_time_ms() - pressed_at < IN_USE_MS);
     rc = cicfw_diagc_query(&client, ecu, s, count, max_age_ms, timeout_ms, &r);
     reply->size = r.size; reply->nrc = r.nrc; reply->cached = r.cached; reply->age_ms = r.age_ms;
     memcpy(reply->bytes, r.bytes, r.size < sizeof reply->bytes ? r.size : sizeof reply->bytes);
@@ -620,11 +627,11 @@ static int show(int on)
             opened = 1;
         }
         need_full = 1;
-        visible = 1;
+        visible = on_screen = 1;
         if (app.visible) app.visible(1);
     } else {
         void *o = overlay;
-        visible = 0;
+        visible = on_screen = 0;
         overlay = 0;
         if (app.visible) app.visible(0);
         if (gfx->close(o)) return 4;
@@ -666,8 +673,8 @@ static int handle(CfAppMsg *m)
     switch (m->kind) {
     case CF_APP_KEY: key(m); break;
     case CF_APP_VISIBLE: return show(m->a != 0);
-    case CF_APP_SELECT: if (app.select) app.select((int)m->a); break;
-    case CF_APP_HMI: if (app.hmi) app.hmi(m->a); break;
+    case CF_APP_SELECT: touched(); if (app.select) app.select((int)m->a); break;
+    case CF_APP_HMI: touched(); if (app.hmi) app.hmi(m->a); break;
     case CF_APP_LANGUAGE: if (app.language) app.language(m->a); break;
     case CF_APP_DATA:
         if (app.data) app.data(m->a, (const uint8_t *)m->text, m->b < sizeof m->text ? m->b : (unsigned)sizeof m->text);

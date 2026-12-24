@@ -1,8 +1,9 @@
 /* cfwdiagd: the shared diagnosis service (include/cicfw/diagc.h).
  *
  * One thread per client, one worker. The worker owns the only MOIP session and runs one
- * request sequence at a time. Clients wait for their job; equal jobs are merged and
- * answers are kept for later clients. The process is started by the first client and ends
+ * request sequence at a time, with a pause between them. Requests of the app on the screen go
+ * first, but one in background never waits longer than AGED_MS for its turn. Clients wait for
+ * their job; equal jobs are merged and answers are kept for later clients. The process is started by the first client and ends
  * by itself after a minute without clients.
  *   cfwdiagd [-p moip-port] [-l listen-port] */
 #include "diag/net.h"
@@ -22,6 +23,12 @@
 #define RELEASE_MS  15000u /* idle time before the MOIP session is given back */
 #define EXIT_MS     60000u
 #define PENDING_MS  5000u
+/* Pace, counted from the end of the previous request. */
+#define GAP_MS      10u    /* always: leaves room for the CIC's own messages */
+#define BACK_GAP_MS 100u   /* between two in background */
+#define QUIET_MS    50u    /* background waits this long for the next request of the screen */
+#define AGED_MS     300u   /* background waiting this long goes next */
+#define NAP_MS      5u
 /* F7 is what apps with their own session use; FA reaches the same ECUs. */
 #define SERVICE_TESTER 0xfau
 
@@ -35,8 +42,9 @@ typedef struct {
 enum { FREE, WAITING, RUNNING, DONE };
 typedef struct {
     int state, shared;
-    unsigned waiters, timeout, size;
+    unsigned waiters, timeout, size, background;
     unsigned long order;
+    cicfw_u32 since;
     unsigned char key[KEY_MAX]; /* target, steps, {size, bytes}... */
     Answer a;
 } Job;
@@ -147,6 +155,33 @@ static void wait_ms(pthread_cond_t *c, unsigned ms)
     pthread_cond_timedwait(c, &mx, &t);
 }
 
+/* End of the last request: any, of the screen, in background. */
+static struct { cicfw_u32 any, front, back; } ended;
+
+/* The job whose turn it is. 0 with *waiting = 1: there is work, but its pause is not over. */
+static Job *next_job(int *waiting)
+{
+    cicfw_u32 now = cicfw_clock_ms();
+    Job *best = 0;
+    unsigned i, best_rank = 0;
+    *waiting = 0;
+    for (i = 0; i < MAX_JOBS; ++i) {
+        Job *j = &jobs[i];
+        int aged;
+        unsigned rank;
+        if (j->state != WAITING) continue;
+        *waiting = 1;
+        aged = now - j->since >= AGED_MS;
+        if (j->background && (now - ended.back < BACK_GAP_MS || (!aged && now - ended.front < QUIET_MS))) continue;
+        rank = !j->background ? 2u : aged ? 3u : 1u;
+        if (!best || rank > best_rank || (rank == best_rank && (long)(j->order - best->order) < 0)) {
+            best = j;
+            best_rank = rank;
+        }
+    }
+    return now - ended.any < GAP_MS ? 0 : best;
+}
+
 static void *worker(void *arg)
 {
     static CicFwMoip m;
@@ -155,12 +190,18 @@ static void *worker(void *arg)
     (void)arg;
     memset(&m, 0, sizeof m);
     m.sock = -1;
+    ended.any = ended.front = ended.back = used - 1000u;
     pthread_mutex_lock(&mx);
     for (;;) {
-        Job *j = 0;
-        unsigned i;
-        for (i = 0; i < MAX_JOBS; ++i)
-            if (jobs[i].state == WAITING && (!j || jobs[i].order < j->order)) j = &jobs[i];
+        int waiting;
+        Job *j = next_job(&waiting);
+        if (!j && waiting) {
+            /* Not a timed wait: that one follows the date, which the CIC changes. */
+            pthread_mutex_unlock(&mx);
+            cf_nap(NAP_MS);
+            pthread_mutex_lock(&mx);
+            continue;
+        }
         if (!j) {
             if (m.sock >= 0 && cicfw_clock_ms() - used >= RELEASE_MS) cicfw_moip_close(&m);
             wait_ms(&work, 1000u);
@@ -170,7 +211,9 @@ static void *worker(void *arg)
         pthread_mutex_unlock(&mx);
         run(&m, j, &a);         /* key, size and timeout do not change while RUNNING */
         pthread_mutex_lock(&mx);
-        a.stamp = used = cicfw_clock_ms();
+        a.stamp = used = ended.any = cicfw_clock_ms();
+        if (j->background) ended.back = used;
+        else ended.front = used;
         j->a = a;
         j->state = DONE;
         if (clears(j->key, j->size)) memset(cache, 0, sizeof cache);
@@ -183,7 +226,8 @@ static void *worker(void *arg)
 /* ---- clients -------------------------------------------------------------- */
 
 /* Validate a request frame and turn it into a key. Returns the key size or 0. */
-static unsigned parse(const unsigned char *b, unsigned n, unsigned char *key, unsigned *age, unsigned *timeout)
+static unsigned parse(const unsigned char *b, unsigned n, unsigned char *key, unsigned *age, unsigned *timeout,
+                      unsigned *background)
 {
     unsigned at = CF_WIRE_REQ_HEAD, i;
     if (n <= CF_WIRE_REQ_HEAD || b[2] != 'C' || b[3] != 'Q' || b[4] != 1 || !b[6] || b[6] > CICFW_DIAGC_STEPS)
@@ -202,13 +246,16 @@ static unsigned parse(const unsigned char *b, unsigned n, unsigned char *key, un
     memcpy(key + 2, b + CF_WIRE_REQ_HEAD, n - CF_WIRE_REQ_HEAD);
     *age = cf_get32(b + 7);
     *timeout = cf_get16(b + 11);
+    *background = (*timeout & CF_WIRE_BACKGROUND) != 0;
+    *timeout &= ~CF_WIRE_BACKGROUND;
     if (*timeout < 100u) *timeout = 100u;
     if (*timeout > 10000u) *timeout = 10000u;
     return n - CF_WIRE_REQ_HEAD + 2u;
 }
 
 /* Returns 1 when the answer was a stored one. */
-static int answer(const unsigned char *key, unsigned size, unsigned max_age, unsigned timeout, Answer *out)
+static int answer(const unsigned char *key, unsigned size, unsigned max_age, unsigned timeout,
+                  unsigned background, Answer *out)
 {
     int shared = shareable(key, size), hit = 0;
     Stored *s;
@@ -228,12 +275,15 @@ static int answer(const unsigned char *key, unsigned size, unsigned max_age, uns
     for (i = 0; shared && i < MAX_JOBS; ++i)
         if ((jobs[i].state == WAITING || jobs[i].state == RUNNING) && jobs[i].size == size &&
             !memcmp(jobs[i].key, key, size)) j = &jobs[i];
+    if (j && !background) j->background = 0; /* now somebody waits for it on the screen */
     for (i = 0; !j && i < MAX_JOBS; ++i)
         if (jobs[i].state == FREE) {
             j = &jobs[i];
             j->waiters = 0;
             j->shared = shared;
             j->timeout = timeout;
+            j->background = background;
+            j->since = cicfw_clock_ms();
             j->order = next_order++;
             j->size = size;
             memcpy(j->key, key, size);
@@ -262,10 +312,10 @@ static void *client(void *arg)
     Answer a;
     int n;
     while ((n = cf_recv_frame(s, b, sizeof b, 0, 0)) > 0) {
-        unsigned age, timeout, size = parse(b, (unsigned)n, key, &age, &timeout);
+        unsigned age, timeout, background, size = parse(b, (unsigned)n, key, &age, &timeout, &background);
         int hit;
         if (!size) break; /* not our protocol, or a request that must not reach the car */
-        hit = answer(key, size, age, timeout, &a);
+        hit = answer(key, size, age, timeout, background, &a);
         cf_put16(b, CF_WIRE_REP_HEAD + a.size);
         b[2] = 'C'; b[3] = 'R'; b[4] = 1;
         b[5] = (unsigned char)a.result;

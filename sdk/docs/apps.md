@@ -61,7 +61,7 @@ if they have changed since.
 | BMW screens | `cfw_hmi_rows`, `_form`, `_page`, `_screen`, `_options`, `_popup`, `_notice`, `_fullscreen` |
 | What this CIC can show | `cfw_hmi_features`: pages and notices depend on the HmiMain version |
 | Slow work | `cfw_job`: one background thread, jobs in order, the result handed back to the app thread |
-| Car | `cfw_car_query`: fault memory reading and clearing, live values, through the service shared by all apps |
+| Car | `cfw_car_query`: fault memory reading and clearing, live values, through the service shared by all apps. The app in use goes first; one in background waits for the gaps |
 | Files | `cfw_file_*` in the data folder, the installed assets or the USB drive |
 | Other | `cfw_log`, `cfw_time_ms`, `cfw_unix_time`, `cfw_sleep_ms`, `cfw_exit` |
 
