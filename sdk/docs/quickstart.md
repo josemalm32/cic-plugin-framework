@@ -3,7 +3,37 @@
 Start with [AGENTS.md](../AGENTS.md). Extract the whole SDK, keeping its
 structure. There is no need to clone CFW or to have another plugin's private sources.
 
-## Tools
+## Choose the type of app
+
+| | Isolated app | Graphical module |
+|---|---|---|
+| `new` option | `--kind app` | none (default) |
+| Compiler for the CIC | free GCC | QNX 6.3 |
+| Runs in | its own process | the BMW interface |
+| Preview on the PC | no | yes |
+
+Use an isolated app for new work.
+
+## Isolated app, without QNX
+
+You need Python 3.10 or later and one of these compilers:
+
+- Docker (Windows, Linux or Mac): `docker build -t cfw-sh4-free SDK/toolchain`
+- Debian or Ubuntu: `apt install gcc-sh4-linux-gnu`
+
+```text
+python SDK/cfw.py new --kind app --id demo --name Demo --output PROJECT
+python SDK/cfw.py check --project PROJECT --target sh4
+python SDK/cfw.py build --project PROJECT --target sh4
+python SDK/cfw.py package --project PROJECT
+```
+
+Edit `app.c` and `plugin.ini` in the project. The result is `dist/demo.zip`: extract it at the root of the CFW stick and install it
+from **Settings > CFW > Install and manage apps**. The full guide is [Isolated apps](apps.md).
+
+The rest of this page is about the graphical module.
+
+## Tools for the graphical module
 
 You need Python 3.10 or later with its standard library. Do not install Python packages, Node
 or CMake to follow this walkthrough. The preview needs a host GCC and the
@@ -29,7 +59,7 @@ $env:QNX_TARGET = 'C:/QNX630/target/qnx6'
 `CFW_SDK_DIR` identifies the SDK to the agent and to your scripts; the CLI finds its
 own root from `cfw.py`, never from the checkout nor from the current directory.
 
-## Create, verify, build and deliver
+## Create, verify, build and deliver a graphical module
 
 In the following commands replace `SDK` with the extracted folder and `PROJECT`
 with a new output folder. They are path placeholders, not shell variables.

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import zipfile
 
-from build import ROOT, Tool
+from build import ROOT, Tool, relative as from_root
 from fetch_lvgl import LOCK, prepare
 
 SONAME = 'libcicfw-lvgl8.so.1'
@@ -98,12 +98,12 @@ def build(host=False):
         flags += ['-m4', '-ml', '-D_QNX_SOURCE']
     objects = []
     for i, source in enumerate([*sources, ROOT / 'src/lvgl/contract.c']):
-        key = hashlib.sha256(source.read_bytes() + contract.encode() + ' '.join(flags).encode()).hexdigest()[:16]
+        key = hashlib.sha256(source.read_bytes() + contract.encode() + ' '.join(from_root(flags)).encode()).hexdigest()[:16]
         obj = out / (f'{i:03d}_' + source.stem + '_' + key + '.o')
         if not obj.exists():
             args = [*flags, '-c', str(source), '-o', str(obj)]
             if host:
-                subprocess.run(['gcc', *args], check=True, capture_output=True)
+                subprocess.run(['gcc', *from_root(args)], cwd=ROOT, check=True, capture_output=True)
             else:
                 tool.run('ntosh-gcc-3.3.5', args)
         objects.append(obj)

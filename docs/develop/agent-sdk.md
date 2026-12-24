@@ -5,6 +5,9 @@ Python tools and Markdown documentation. The agent starts with `AGENTS.md`
 inside the extracted ZIP, generates an app and works on `app.c` / `app.h`.
 The template supplies the native/renderer/recovery coordination.
 
+It has two templates. `cfw.py new --kind app` makes an [isolated app](apps.md), built with a free GCC and without QNX: use it for new
+work. The default one makes a graphical module, which needs the QNX toolchain.
+
 The six common components live in `libcicfw-ui.so.1`, on top of the shared LVGL:
 frame with title/status, menu, tabs, confirmation, card and indicator.
 Signatures: [ui.h](../../include/cicfw/ui.h). Content and callbacks belong to the plugin.
@@ -22,7 +25,7 @@ python tools/validate_agent_sdk.py --sdk-zip out/CFW-sdk.zip --output ../agent-s
 
 The validation output must be new: the checker does not overwrite directories.
 Host GCC and Python 3.10+ for tests/previews; QNX 6.3 SH4 toolchain for the framework
-and app package. `QNX_HOST`/`QNX_TARGET` identify the QNX installation;
+and the graphical modules. `QNX_HOST`/`QNX_TARGET` identify the QNX installation;
 the compiler is not redistributed.
 
 `build_ui.py --host` generates Windows or Linux libraries depending on the host machine.

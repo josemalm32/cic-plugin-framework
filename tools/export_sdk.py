@@ -60,6 +60,9 @@ def export():
     revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True).strip())
     m=write_manifest(sdk,version(),revision,dirty);verify(sdk)
+    from build import local_paths
+    for name,path in inventory(sdk).items():
+        if local_paths(path.read_bytes()):raise ValueError('Local path in '+name)
     output=ROOT/'out/CFW-sdk.zip'
     with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as z:
         for name,path in inventory(sdk).items():z.write(path,name)

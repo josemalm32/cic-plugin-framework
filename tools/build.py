@@ -58,15 +58,31 @@ class Tool:
         self.libgcc = self.host / 'usr/lib/gcc-lib/sh-unknown-nto-qnx6.3.0/3.3.5/pic/libgcc.a'
 
     def run(self, tool, args):
-        cmd = [str(self.bin / exe(tool))] + [str(a) for a in args]
+        cmd = [str(self.bin / exe(tool))] + relative(args)
         for _ in range(10):  # el toolchain cygwin falla a veces en fork
-            r = subprocess.run(cmd, env=self.env, capture_output=True, text=True)
+            r = subprocess.run(cmd, cwd=ROOT, env=self.env, capture_output=True, text=True)
             if r.returncode == 0:
                 return r.stdout + r.stderr
             if not any(k in r.stderr for k in ('fork', 'heap allocated', 'died')):
                 break
             time.sleep(0.3)
         raise SystemExit(f'FAILED: {" ".join(cmd)}\n{r.stdout}{r.stderr}')
+
+
+def relative(args):
+    """Paths inside the repository, relative to it: __FILE__ ends up in the binaries. Run with cwd=ROOT."""
+    out = []
+    for a in map(str, args):
+        for root in (str(ROOT) + os.sep, ROOT.as_posix() + '/'):
+            a = a.replace(root, '')
+        out.append(a)
+    return out
+
+
+def local_paths(data):
+    """True when a file to publish carries the home folder of whoever built it."""
+    home = Path.home()
+    return any(str(p).encode() in data for p in (home, home.as_posix()))
 
 
 def stub_lib(t, out, soname, names):
@@ -307,6 +323,8 @@ def check_usb(usb):
     for path in usb.rglob('*'):
         if path.is_file() and path.relative_to(usb).as_posix() not in allowed:
             errs.append('Unexpected production file: '+str(path))
+        if path.is_file() and local_paths(path.read_bytes()):
+            errs.append('Local path in '+path.name)
     for n in need:
         if not (usb / n).is_file():
             errs.append(f'usb missing {n}')
@@ -332,7 +350,7 @@ def build_app_host(t, sdk, b):
     flags = ['-m4', '-ml', '-Os', '-std=gnu99', '-Wall', '-D_QNX_SOURCE', '-DLV_CONF_INCLUDE_SIMPLE',
              '-I' + str(sdk / 'include'), '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'src'), '-I' + str(dep)]
     headers = b''.join(p.read_bytes() for p in sorted((sdk / 'include').rglob('*.h')))
-    key = hashlib.sha256(headers + ' '.join(flags).encode()).digest()
+    key = hashlib.sha256(headers + ' '.join(relative(flags)).encode()).digest()
     objects, todo = [], []
     for i, source in enumerate(sources):  # LVGL does not change: reuse its objects
         obj = out / f'{i:03d}_{source.stem}_{hashlib.sha256(key + source.read_bytes()).hexdigest()[:16]}.o'

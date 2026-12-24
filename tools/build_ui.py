@@ -7,7 +7,7 @@ import os
 import json
 import hashlib
 
-from build import ROOT, Tool
+from build import ROOT, Tool, relative
 from build_lvgl import build as build_lvgl, write_manifest, verify_sdk
 
 SONAME='libcicfw-ui.so.1'
@@ -36,7 +36,7 @@ def build(host=False):
     objects=[]
     for source in sorted((ROOT/'src/ui').glob('*.c')):
         obj=out/(source.stem+'.o');args=[*flags,'-c',str(source),'-o',str(obj)]
-        if host:subprocess.run(['gcc',*args],check=True,capture_output=True)
+        if host:subprocess.run(['gcc',*relative(args)],cwd=ROOT,check=True,capture_output=True)
         else:tool.run('ntosh-gcc-3.3.5',args)
         objects.append(obj)
     if not objects:raise ValueError('No component sources')
