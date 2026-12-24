@@ -171,24 +171,40 @@ static int strings_up(unsigned kind, unsigned a, int none, const char *const *s,
     return post(&m);
 }
 
-int cfw_hmi_rows(const char *const *rows, unsigned count)
+static int send_rows(const char *const *rows, const CicFwHmiRowV1 *form, unsigned count)
 {
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     CfAppMsg m;
     unsigned i;
     int rc = 0;
-    if (count > CICFW_ROWS_MAX || (count && !rows)) return -1;
     memset(&m, 0, sizeof m);
     m.kind = CF_APP_ROW;
     pthread_mutex_lock(&lock);
     for (i = 0; i < count && !rc; ++i) {
         m.a = i;
-        snprintf(m.text, CICFW_ROW_MAX, "%s", rows[i] ? rows[i] : "");
+        const char *text = form ? form[i].text : rows[i];
+        if (form) { m.b = form[i].kind; m.c = form[i].checked != 0; }
+        snprintf(m.text, CICFW_ROW_MAX, "%s", text ? text : "");
         rc = post(&m);
     }
-    if (!rc) rc = signal_up(CF_APP_ROWS, count, 0);
+    if (!rc) rc = signal_up(CF_APP_ROWS, count, form != 0);
     pthread_mutex_unlock(&lock);
     return rc;
+}
+
+int cfw_hmi_rows(const char *const *rows, unsigned count)
+{
+    if (count > CICFW_ROWS_MAX || (count && !rows)) return -1;
+    return send_rows(rows, 0, count);
+}
+
+int cfw_hmi_form(const CicFwHmiRowV1 *rows, unsigned count)
+{
+    unsigned i;
+    if (!rows || !count || count > CICFW_ROWS_MAX) return -1;
+    for (i = 0; i < count; ++i)
+        if (rows[i].kind > CICFW_ROW_RADIO) return -1;
+    return send_rows(0, rows, count);
 }
 
 int cfw_hmi_fullscreen(int on)

@@ -122,7 +122,8 @@ symbol is missing the HMI is not touched.
 | Cell map | `Map<unsigned,Variant>`: ctor `_ZN3bmw3MapIjNS_7VariantEEC1Ei(map, 10)`, 24 B; `operator[](const unsigned&)` returns `Variant&` |
 | Cell | `Variant` = a pointer to `IObjectContainer`; the pointer is assigned in the empty cell |
 | Text | `ObjectContainer<BasicString<ushort>>`: 8 B (`new`), vptr = `_ZTVN3bmw7Variant15ObjectContainerINS_11BasicStringItEEEE` + 8 (exported by HmiMain), `BasicString<ushort>` at +4 (`_ZN3bmw11BasicStringItEC1EPKt`); `type()` = 37; `clone()` does `new(8)` and copies +4 |
-| Table | `DataTableBase(Map*, columns)` (libCoreFramework 0x1106c, 14 B); cell key = row * columns + column |
+| Image | `ObjectContainer<PreinstImageID>`: 12 B (`new`), vptr = `_ZTVN3bmw7Variant15ObjectContainerINS_14PreinstImageIDEEE` + 8, `PreinstImageID` (id and kind, 8 B) at +4 (`_ZN3bmw14PreinstImageIDC1Ej(imageId)`); `type()` = 87 |
+| Table | `DataTableBase(Map*, columns)` (libCoreFramework 0x1106c, 14 B): an array of `columns` maps, 24 B each, one per column and keyed by row (`at(row, column)` = `maps[column][row]`, 0x11108) |
 | Send | `PluginApp::updateModel(unsigned, const DataTableBase&)` (libAppFramework 0xae92) |
 
 Tested with 1 column and 3 rows of ASCII text widened to UTF-16; the HMI shows

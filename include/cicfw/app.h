@@ -95,6 +95,9 @@ int cfw_car_query(unsigned ecu, const CfwCarStep *steps, unsigned count,
 /* HMI. Texts are UTF-8 and copied. Pages, options and popup are applied shortly after the call
  * and only while the app is the one on the BMW screen; otherwise they are dropped. */
 int cfw_hmi_rows(const char *const *rows, unsigned count);  /* up to CICFW_ROWS_MAX */
+/* The same rows with the check marks of BMW (CICFW_ROW_*). Pressing one calls select() as usual; the app
+ * sends the new state. An HmiMain without them shows a text mark instead. */
+int cfw_hmi_form(const CicFwHmiRowV1 *rows, unsigned count);
 int cfw_hmi_fullscreen(int on);
 int cfw_hmi_page(const CicFwHmiPageV1 *page);       /* NULL returns to the list */
 int cfw_hmi_screen(const CicFwHmiScreenV1 *screen); /* NULL returns to the list */

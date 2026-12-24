@@ -23,8 +23,8 @@ enum {
     /* app -> supervisor */
     CF_APP_READY = 32, /* a flags, b data mask */
     CF_APP_BEAT,
-    CF_APP_ROW,       /* a index, text */
-    CF_APP_ROWS,      /* a count: use the rows sent before */
+    CF_APP_ROW,       /* a index, text; of a form: b CICFW_ROW_*, c checked */
+    CF_APP_ROWS,      /* a count: use the rows sent before; b 1 = they are a form */
     CF_APP_ENTER,
     CF_APP_LEAVE,
     CF_APP_NOTICE,    /* a ms, b style, text */

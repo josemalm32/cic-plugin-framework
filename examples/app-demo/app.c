@@ -5,21 +5,27 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { ROW_SCREEN, ROW_PAGE, ROW_NOTICE, ROW_CAR, ROW_CHECK, ROW_CRASH, ROW_HANG, ROW_EXIT, ROWS };
+enum { ROW_SCREEN, ROW_PAGE, ROW_NOTICE, ROW_CAR, ROW_CHECK, ROW_CRASH, ROW_HANG, ROW_EXIT, ROW_MARK, ROWS };
 
 static CicFwUi *ui;
 static lv_obj_t *card, *gauge;
 static unsigned opens, seconds;
 static uint32_t since;
 static CfwCarReply reply; /* written by the job, read by its done callback */
-static int car_result;
+static int car_result, marked;
 
 static void show_rows(const char *last)
 {
-    const char *rows[ROWS + 1] = {"Open the screen", "Open a BMW page", "Show a notice", "Ask the engine",
-                                  "Check the services", "Crash this app", "Hang this app", "Close this app"};
-    rows[ROWS] = last;
-    cfw_hmi_rows(rows, last ? ROWS + 1 : ROWS);
+    static const char *const text[ROWS] = {"Open the screen", "Open a BMW page", "Show a notice", "Ask the engine",
+                                           "Check the services", "Crash this app", "Hang this app", "Close this app",
+                                           "A check mark"};
+    CicFwHmiRowV1 rows[ROWS + 1] = {{0}};
+    int i;
+    for (i = 0; i < ROWS; ++i) rows[i].text = text[i];
+    rows[ROW_MARK].kind = CICFW_ROW_CHECK;
+    rows[ROW_MARK].checked = marked;
+    rows[ROWS].text = last;
+    cfw_hmi_form(rows, last ? ROWS + 1 : ROWS);
 }
 
 /* ---- job thread ---- */
@@ -141,7 +147,8 @@ static void select_row(int row)
         snprintf(text, sizeof text, failed ? "Services: check %d failed" : "Services: all correct", failed);
         cfw_log("%s", text);
         show_rows(text);
-    } else if (row == ROW_CRASH) *(volatile int *)4 = 1;
+    } else if (row == ROW_MARK) { marked = !marked; show_rows(0); }
+    else if (row == ROW_CRASH) *(volatile int *)4 = 1;
     else if (row == ROW_HANG) for (;;) __asm__ volatile("nop");
     else if (row == ROW_EXIT) cfw_exit();
 }

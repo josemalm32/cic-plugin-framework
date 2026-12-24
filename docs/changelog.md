@@ -12,6 +12,9 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 - SDK: `cfw.py new --kind app`, compiler image in `toolchain/`, template and list of available functions.
 - An isolated app is told when its BMW list is on screen again (`CFW_HMI_LIST`) and what the CIC can show (`cfw_hmi_features`).
   Its BMW page and its fixed notice go away when it ends.
+- Rows with the check marks of BMW: `cfw_hmi_form` in isolated apps and `hmi_form` in the module host, capability
+  `CICFW_HOST_CAP_HMI_FORM`. See [BMW page](develop/bmw-page.md#rows-with-check-marks). Updating asks for a restart once.
+- The controller no longer stops on the empty status line under the list.
 - `exec` and `native` apps do not change and do not need a rebuild.
 - A new app appears in the BMW menus without restarting the CIC. The row of a removed app turns grey. A restart is asked for only
   when a loaded native app or the title or section of an entry changes. See [menu entries](develop/menu-entries.md).

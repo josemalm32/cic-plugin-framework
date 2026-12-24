@@ -34,6 +34,12 @@
 typedef struct { uint32_t kind, a, b, c; } Item;
 
 typedef struct {
+    unsigned n, form;            /* form: rows with a control (hmi_form) */
+    char text[CICFW_ROWS_MAX][CICFW_ROW_MAX];
+    unsigned char kind[CICFW_ROWS_MAX], checked[CICFW_ROWS_MAX];
+} Rows;
+
+typedef struct {
     const CicFwHostV1 *host;  /* valid while !stop */
     pthread_mutex_t lock;
     int slot, autostart;
@@ -51,16 +57,13 @@ typedef struct {
     unsigned hmi_count;
     struct { unsigned size; unsigned char bytes[64]; } data[14];
     unsigned data_new;
-    char rows[CICFW_ROWS_MAX][CICFW_ROW_MAX];
-    unsigned nrows;
-    char list[CICFW_ROWS_MAX][CICFW_ROW_MAX]; /* rows before a page or screen opened */
-    unsigned nlist;              /* 0 = none open */
+    Rows rows, list;             /* list: rows before a page or screen opened; n 0 = none open */
     char status[CICFW_ROW_MAX];
     /* worker only */
     int pid, in, out;
     unsigned started, beat, retry_at, failures;
     int retry;
-    char staged[CICFW_ROWS_MAX][CICFW_ROW_MAX];
+    Rows staged;
     CfAppMsg rx;
     unsigned rx_size;
 } State;
@@ -110,8 +113,8 @@ static void say(State *s, const char *format) /* one %s: the name */
 /* The BMW list is back: with its own rows at once, without waiting for the app. */
 static void listed(State *s)
 {
-    if (s->nlist) memcpy(s->rows, s->list, sizeof s->rows), s->nrows = s->nlist;
-    s->nlist = 0;
+    if (s->list.n) s->rows = s->list;
+    s->list.n = 0;
     push(s, CF_APP_HMI, CF_APP_LIST, 0, 0);
 }
 
@@ -232,11 +235,15 @@ static void received(State *s, CfAppMsg *m)
         break;
     case CF_APP_ROW:
         m->text[CICFW_ROW_MAX - 1] = 0;
-        if (m->a < CICFW_ROWS_MAX) memcpy(s->staged[m->a], m->text, CICFW_ROW_MAX);
+        if (m->a >= CICFW_ROWS_MAX) break;
+        memcpy(s->staged.text[m->a], m->text, CICFW_ROW_MAX);
+        s->staged.kind[m->a] = (unsigned char)m->b;
+        s->staged.checked[m->a] = m->c != 0;
         break;
     case CF_APP_ROWS:
-        s->nrows = m->a < CICFW_ROWS_MAX ? m->a : CICFW_ROWS_MAX;
-        memcpy(s->rows, s->staged, sizeof s->rows);
+        s->staged.n = m->a < CICFW_ROWS_MAX ? m->a : CICFW_ROWS_MAX;
+        s->staged.form = m->b;
+        s->rows = s->staged;
         ask = 1;
         break;
     case CF_APP_LEAVE:
@@ -252,10 +259,8 @@ static void received(State *s, CfAppMsg *m)
         }
         break;
     case CF_APP_ENTER: case CF_APP_PAGE: case CF_APP_SCREEN: case CF_APP_OPTIONS: case CF_APP_POPUP:
-        if ((m->kind == CF_APP_PAGE || m->kind == CF_APP_SCREEN) && !m->c && !s->nlist) {
-            memcpy(s->list, s->rows, sizeof s->list);
-            s->nlist = s->nrows;
-        }
+        if ((m->kind == CF_APP_PAGE || m->kind == CF_APP_SCREEN) && !m->c && !s->list.n)
+            s->list = s->rows;
         if (s->hmi_count < HMI_QUEUE) s->hmi[s->hmi_count++] = *m;
         ask = 1;
         break;
@@ -330,7 +335,7 @@ static void ended(State *s, Pipes *p, int failed, const char *why)
     pthread_mutex_lock(&s->lock);
     wanted = s->autostart || (s->flags & CF_APP_BACKGROUND);
     s->ready = s->want_full = 0;
-    s->head = s->count = s->hmi_count = s->nrows = s->nlist = s->data_new = 0;
+    s->head = s->count = s->hmi_count = s->rows.n = s->list.n = s->data_new = 0;
     s->retry = 0;
     if (failed) {
         if (now - s->started >= CF_APP_STABLE_MS) s->failures = 0;
@@ -461,6 +466,24 @@ static void m_shutdown(void *self)
     pthread_mutex_unlock(&s->lock);
 }
 
+/* With the marks of BMW, or a text one where it has none. */
+static int form_rows(State *s, char rows[][CICFW_ROW_MAX], int n)
+{
+    CicFwHmiRowV1 f[CICFW_ROWS_MAX] = {{0, 0, 0}};
+    int i;
+    for (i = 0; i < n; ++i) {
+        f[i].kind = s->rows.kind[i];
+        f[i].checked = s->rows.checked[i];
+        f[i].text = s->rows.text[i];
+    }
+    i = s->host->hmi_form && !s->host->hmi_form(s->host->ctx, f, (uint32_t)n);
+    if (i) memcpy(rows, s->rows.text, (size_t)n * CICFW_ROW_MAX);
+    for (i = i ? n : 0; i < n; ++i)
+        snprintf(rows[i], CICFW_ROW_MAX, "%s%s", f[i].kind == CICFW_ROW_BUTTON ? "" :
+                 f[i].checked ? "[x] " : "[  ] ", f[i].text);
+    return n;
+}
+
 static int m_rows(void *self, char rows[][CICFW_ROW_MAX], int max)
 {
     State *s = (State *)self;
@@ -468,9 +491,10 @@ static int m_rows(void *self, char rows[][CICFW_ROW_MAX], int max)
     if (max < 1) return 0;
     pthread_mutex_lock(&s->lock);
     if (s->status[0]) memcpy(rows[0], s->status, CICFW_ROW_MAX);
-    else if (s->ready && s->nrows) {
-        n = (int)s->nrows < max ? (int)s->nrows : max;
-        memcpy(rows, s->rows, (size_t)n * CICFW_ROW_MAX);
+    else if (s->ready && s->rows.n) {
+        n = (int)s->rows.n < max ? (int)s->rows.n : max;
+        if (s->rows.form) n = form_rows(s, rows, n);
+        else memcpy(rows, s->rows.text, (size_t)n * CICFW_ROW_MAX);
     } else snprintf(rows[0], CICFW_ROW_MAX, s->language == 4 ? "Abrir %s" : "Open %s", s->name);
     pthread_mutex_unlock(&s->lock);
     return n;
@@ -485,7 +509,7 @@ static int m_select(void *self, int row)
         /* Full screen only once the app answers: no empty screen if it does not. */
         s->launch = s->want_full = 1;
         s->status[0] = 0;
-    } else if (s->nrows) push(s, CF_APP_SELECT, (unsigned)row, 0, 0);
+    } else if (s->rows.n) push(s, CF_APP_SELECT, (unsigned)row, 0, 0);
     else enter = (s->flags & CF_APP_HAS_SCREEN) != 0;
     pthread_mutex_unlock(&s->lock);
     if (enter) s->host->enter_fullscreen(s->host->ctx);

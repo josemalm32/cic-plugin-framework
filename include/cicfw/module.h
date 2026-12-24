@@ -131,6 +131,19 @@ typedef struct CicFwHmiPopupV1 {
     const char *title, *text, *yes, *no;
 } CicFwHmiPopupV1;
 
+/* CFW 0.10.0. Rows with the check marks of BMW, in the module list, hmi_page and hmi_screen. Called from
+ * rows(), which then returns the same number of rows with their text. The marks last for that paint.
+ * Pressing a row calls select() as usual; the module changes `checked`. */
+#define CICFW_HOST_CAP_HMI_FORM 256u
+#define CICFW_ROW_BUTTON 0u /* no mark, aligned with the others */
+#define CICFW_ROW_CHECK  1u /* box, empty or ticked */
+#define CICFW_ROW_RADIO  2u /* tick on the chosen one */
+typedef struct CicFwHmiRowV1 {
+    uint32_t kind;    /* CICFW_ROW_* */
+    uint32_t checked;
+    const char *text; /* UTF-8, up to CICFW_ROW_MAX with the terminator; unused by the host call */
+} CicFwHmiRowV1;
+
 /* CFW 0.9.7. Short message in the line of BMW's Check Control messages. The text is copied.
  * A message of the car always has priority: the notice waits for it and never hides it.
  * ms: 2000 to 20000. style: 0 to CICFW_NOTICE_STYLE_MAX, one of the car's three icons. */
@@ -185,6 +198,8 @@ typedef struct CicFwHostV1 {
     /* 0.9.7, additive, capability CICFW_HOST_CAP_HMI_NOTICE. Any thread, also with the
      * module off screen. 0 queued, -1 unavailable, invalid or queue full. */
     int (*hmi_notice)(void *ctx, const CicFwNoticeV1 *notice);
+    /* 0.10.0, additive, capability CICFW_HOST_CAP_HMI_FORM. Only from rows(). */
+    int (*hmi_form)(void *ctx, const CicFwHmiRowV1 *rows, uint32_t count);
 } CicFwHostV1;
 
 /*

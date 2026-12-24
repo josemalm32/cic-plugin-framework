@@ -512,6 +512,64 @@ static void english_status(char *label,unsigned cap)
     }
 }
 
+static unsigned char g_marks[CF_ROWS_MAX]; /* of the page being drawn: valid during render() */
+static unsigned g_marked;
+
+/* Only while render() asks the module on screen for its rows. */
+static int mod_form(int slot, const CicFwHmiRowV1 *rows, uint32_t count)
+{
+    unsigned i;
+    if (!held_by_me() || slot != g_cur || !rows || !count || count > CICFW_ROWS_MAX || !cf_hmi_has_marks())
+        return -1;
+    for (i = 0; i < count; ++i)
+        g_marks[i] = rows[i].kind == CICFW_ROW_CHECK ? (rows[i].checked ? CF_MARK_TICKED : CF_MARK_BOX) :
+                     rows[i].kind == CICFW_ROW_RADIO && rows[i].checked ? CF_MARK_CHOSEN : CF_MARK_NONE;
+    g_marked = count;
+    return 0;
+}
+
+/* The list for this page: the one with a column for the marks, or the ordinary one. The entry of CFW
+ * itself has only the ordinary one. */
+static unsigned page_list(void)
+{
+    static const unsigned list[] = {CF_COMP_PAGE_LIST, CF_COMP_NATIVE_LIST, CF_COMP_SCREEN_LIST};
+    static void *app;
+    static int shown;
+    unsigned i;
+    int marks = g_marked != 0;
+#ifdef CF_ROUTES
+    if (active_route->target[0] != 'R') return CF_MODEL_APPLIST; /* not an entry of an app */
+    if (shown != 1 + marks || app != active_route->app) {
+        app = active_route->app;
+        shown = 1 + marks;
+        for (i = 0; i < 3u; ++i) {
+            (void)cf_hmi_set_visible(list[i], !marks);
+            (void)cf_hmi_set_visible(CF_COMP_MARKLIST + list[i], marks);
+        }
+    }
+    return marks ? CF_MODEL_MARKLIST : CF_MODEL_APPLIST;
+#else
+    (void)list; (void)app; (void)shown; (void)i; (void)marks;
+    return CF_MODEL_APPLIST;
+#endif
+}
+
+/* The status label. Empty, it is a row the controller can stop on: hidden. */
+static void show_label(const char *text)
+{
+    static void *app;
+    static int shown;
+    void *now = 0;
+#ifdef CF_ROUTES
+    now = active_route->app;
+#endif
+    cf_hmi_set_text(CF_MODEL_STATUS, text);
+    if (shown == 1 + !text[0] && app == now) return;
+    app = now;
+    shown = 1 + !text[0];
+    (void)cf_hmi_set_visible(CF_COMP_PAGE_LABEL, text[0] != 0);
+}
+
 static void render(void)
 {
     char label[128];
@@ -521,11 +579,12 @@ static void render(void)
              *g_menu.target != '@' && cf_mod_find(g_menu.target) == g_cur;
 #endif
     g_menu.english = language != 4;
+    g_marked = 0;
+    memset(g_marks, CF_MARK_NONE, sizeof g_marks);
     n = g_menu.page == CF_PAGE_MODULE ? cf_mod_rows_for_route(g_cur, g_rows, CF_ROWS_MAX, direct)
                                           : cf_menu_rows(&g_menu, g_rows, CF_ROWS_MAX);
     if (g_menu.english && g_menu.page == CF_PAGE_MODULE && n && !strcmp(g_rows[n-1],CF_BACK_TEXT))
         strcpy(g_rows[n-1],"« Back");
-    cf_hmi_set_rows(CF_MODEL_APPLIST, g_rows, n);
     /* Etiqueta vacía salvo mensaje de la última acción. */
     label[0] = 0;
     strncat(label, g_msg, sizeof label - 1);
@@ -534,7 +593,8 @@ static void render(void)
         strcpy(label, g_menu.nusb < 0 ? "Sin USB de aplicaciones" : "USB de aplicaciones detectado");
 #endif
     if(g_menu.english)english_status(label,sizeof label);
-    cf_hmi_set_text(CF_MODEL_STATUS, label);
+    show_label(label);
+    cf_hmi_set_rows(page_list(), g_rows, g_marked ? g_marks : 0, n);
 }
 
 static int running_slot(const char *id)
@@ -1016,6 +1076,7 @@ static CicFwStatus rt_attach(void *context, void *native_app)
         env.hmi_options = mod_options;
         env.hmi_popup = mod_popup;
         env.hmi_notice = cf_notice_send;
+        env.hmi_form = mod_form;
         env.spawn_logged = cf_log_spawn;
         env.parcel_bytes = cf_hmi_parcel_bytes;
         env.native_app = native_app;
@@ -1160,6 +1221,7 @@ static int32_t rt_dispatch(void *context, uint32_t kind, uint32_t id, const void
         /* An older bootstrap has no hmi field and does not set the bit. */
         int notice = (id & CF_CAP_HMI_THREAD) && cf_notice_arm(r->hmi) == 0;
         id &= ~CF_CAP_HMI_THREAD;
+        if (cf_hmi_has_marks()) id |= CICFW_HOST_CAP_HMI_FORM;
         if (notice)
             id |= CICFW_HOST_CAP_HMI_NOTICE | CICFW_HOST_CAP_HMI_NOTICE_FIXED;
         r->caps = id;

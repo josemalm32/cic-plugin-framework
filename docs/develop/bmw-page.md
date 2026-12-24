@@ -145,6 +145,30 @@ Navigation: event 52 (action 51) opens state 50; `popupEvent` 62 opens the popup
 Hidden components use `PluginApp::setProperty` with property 3: a hidden Options entry keeps an empty row in the menu, and
 without that symbol it stays visible with an empty text.
 
+## Rows with check marks
+
+`hmi_form` draws the check marks of BMW in front of the rows of the list, in the module list, `hmi_page` and `hmi_screen`.
+Capability `CICFW_HOST_CAP_HMI_FORM` (bit 256). It is called from `rows()`, which then returns the same number of rows with
+their text; the marks last for that paint.
+
+| Kind | Mark |
+|---|---|
+| `CICFW_ROW_CHECK` | a box, empty or ticked |
+| `CICFW_ROW_RADIO` | a tick on the chosen row, nothing on the others |
+| `CICFW_ROW_BUTTON` | none; the text is aligned with the others |
+
+Pressing a row calls `select()` as usual. The module changes `checked` and asks for a new paint with `refresh`.
+
+An isolated app sends the rows and their marks together:
+
+```c
+CicFwHmiRowV1 rows[] = {{CICFW_ROW_CHECK, on, "Coolant hot"}, {CICFW_ROW_BUTTON, 0, "   From 110 °C"}};
+cfw_hmi_form(rows, on ? 2 : 1);
+```
+
+On an HmiMain without the marks an isolated app shows `[x]` or `[  ]` in the text. In an app opened from the menu of CFW
+instead of its own entry, the column of the marks is wider.
+
 ## Notices (0.9.7)
 
 `hmi_notice` shows a short text in the line where BMW shows its Check Control messages. It works from any thread and with

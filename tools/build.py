@@ -211,6 +211,36 @@ def descriptor(menu, title):
     return b'<?xml version="1.0" encoding="utf-8"?>\n' + ET.tostring(root, encoding='utf-8') + b'\n'
 
 
+def with_mark_lists(xml, ids):
+    """Entry of an app: a hidden list with a narrow first column next to each list. Not in flash: no room."""
+    model, rows, action = (str(ids[k]) for k in ('CF_MODEL_MARKLIST', 'CF_MODEL_APPLIST', 'CF_ACTION_LIST'))
+    old = f'<raListModel id="{rows}" />'
+    if xml.count(old.encode()) != 1:
+        raise ValueError('CFW.xml list model missing')
+    xml = xml.replace(old.encode(), f'{old}\n      <raListModel id="{model}" />'.encode())
+    for key in ('CF_COMP_PAGE_LIST', 'CF_COMP_NATIVE_LIST', 'CF_COMP_SCREEN_LIST'):
+        old = f'<list id="{ids[key]}" model="{rows}" action="{action}" />'
+        if xml.count(old.encode()) != 1:
+            raise ValueError(f'CFW.xml {key} missing')
+        xml = xml.replace(old.encode(), f"""{old}
+          <list id="{ids['CF_COMP_MARKLIST'] + ids[key]}" model="{model}" action="{action}">
+            <properties>
+              <property id="3" value="false" />
+              <property id="6" value="60" />
+            </properties>
+          </list>""".encode())
+    return xml
+
+
+def without_mark_lists(xml, ids):
+    """What is left must be the template that check_xml knows."""
+    import re
+    xml, n = re.subn(rb'\n *<list id="\d+" model="%d".*?</list>' % ids['CF_MODEL_MARKLIST'], b'', xml, flags=re.S)
+    if n != 3:
+        raise ValueError(f'slot.xml: {n} lists with marks')
+    return xml
+
+
 def framework_abi():
     import re
     return re.search(r'#define CF_FRAMEWORK_ABI (\d+)u', (ROOT / 'src/runtime/runtime.c').read_text(encoding='utf-8')).group(1)
@@ -408,8 +438,8 @@ def main():
     shutil.copyfile(ROOT / 'packaging/flash/CFW.manifest', flash / 'CFW.manifest')
     slots = pkg / 'slots'
     slots.mkdir()
-    (slots / 'slot.xml').write_bytes(descriptor('Multimedia', '@TITLE@').replace(
-        b'applicationType="Multimedia"', b'applicationType="@MENU@"'))
+    slot = descriptor('Multimedia', '@TITLE@').replace(b'applicationType="Multimedia"', b'applicationType="@MENU@"')
+    (slots / 'slot.xml').write_bytes(with_mark_lists(slot, reserved_ids()[3]))
     (slots / 'slot.manifest').write_bytes((ROOT / 'packaging/flash/CFW.manifest').read_bytes()
         .replace(b'<name>CFW</name>', b'<name>@NAME@</name>')
         .replace(b'/usr/Hmi/data/ro/Plugins/CFW/CFW.xml', ENTRY_XML_DIR.encode() + b'@NAME@.xml'))
@@ -428,7 +458,7 @@ def main():
     slot_xml = pkg / 'slots/slot.xml'
     errors += check_xml(flash / 'CFW.xml')
     test_xml = b / 'slot-check.xml'
-    test_xml.write_bytes(slot_xml.read_bytes().replace(b'@MENU@', b'Multimedia').replace(b'@TITLE@', b'X'))
+    test_xml.write_bytes(without_mark_lists(slot_xml.read_bytes(), reserved_ids()[3]).replace(b'@MENU@', b'Multimedia').replace(b'@TITLE@', b'X'))
     errors += ['slot.xml: ' + e for e in check_xml(test_xml)]
     errors += check_elf.check_runtime(hdd / 'runtime.so')
     gfx_elf=check_elf.Elf(hdd / 'libcicfw-gfx.so')

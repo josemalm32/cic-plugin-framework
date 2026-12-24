@@ -38,6 +38,8 @@ static struct {
     FnParcelAt pat;
     int (*u32)(const void *, unsigned *);
     char *vt_wstr;
+    char *vt_image;
+    void *(*image)(void *, unsigned); /* bmw::PreinstImageID */
     void *(*parcel_bool)(void *, unsigned char);
     void (*parcel_dtor)(void *);
     void (*set_prop)(void *, unsigned, unsigned, const void *);
@@ -47,7 +49,7 @@ static struct {
  * Doble búfer: no se sabe si HmiMain copia la tabla en updateModel. Se conserva
  * intacta la última enviada y se vacía la anterior antes de reutilizarla.
  */
-static unsigned g_map[2][8];   /* Map<unsigned,Variant>: 24 B */
+static unsigned g_map[2][2][6]; /* per column a Map<unsigned,Variant> by row, 24 B, contiguous */
 static unsigned g_table[2][4]; /* DataTableBase: 8 B */
 static int g_map_ready[2];
 static int g_cur;
@@ -116,6 +118,9 @@ int cf_hmi_init(void *native_app)
     H.set_prop = (void (*)(void *, unsigned, unsigned, const void *))dlsym(self,
         "_ZN3bmw9PluginApp11setPropertyEjjRKNS_6ParcelE");
     H.vt_wstr = (char *)dlsym(self, "_ZTVN3bmw7Variant15ObjectContainerINS_11BasicStringItEEEE");
+    /* Optional: images in list cells. */
+    H.vt_image = (char *)dlsym(self, "_ZTVN3bmw7Variant15ObjectContainerINS_14PreinstImageIDEEE");
+    H.image = (void *(*)(void *, unsigned))dlsym(self, "_ZN3bmw14PreinstImageIDC1Ej");
     if (!H.nw || !H.map_ctor || !H.map_idx || !H.map_clear || !H.wstr || !H.wstr_dtor ||
         !H.table_ctor || !H.upd_table || !H.upd_wstr || !H.trigger || !H.psize ||
         !H.pat || !H.vt_wstr)
@@ -124,33 +129,61 @@ int cf_hmi_init(void *native_app)
     return 0;
 }
 
-int cf_hmi_set_rows(unsigned model, char rows[][CF_ROW_MAX], int n)
+int cf_hmi_has_marks(void)
 {
+    return H.ready && H.vt_image && H.image;
+}
+
+/* A Variant is a pointer to its container; cells are new after map_clear. */
+static int put_cell(unsigned *map, unsigned row, void **cont)
+{
+    void **cell;
+    if (!cont) return -1;
+    cell = H.map_idx(map, &row);
+    *cell = cont;
+    return 0;
+}
+
+static int put_text(unsigned *map, unsigned row, const char *text)
+{
+    unsigned short w[CF_ROW_MAX];
+    void **cont = (void **)H.nw(8); /* SH4: vptr en +0, BasicString en +4 */
+    if (!cont) return -1;
+    cf_utf8_to_utf16(text, w, CF_ROW_MAX);
+    cont[0] = H.vt_wstr + 8;
+    H.wstr(&cont[1], w);
+    return put_cell(map, row, cont);
+}
+
+int cf_hmi_set_rows(unsigned model, char rows[][CF_ROW_MAX], const unsigned char *marks, int n)
+{
+    static const unsigned image[] = {0, 57032u, 57033u, 57031u}; /* CF_MARK_*: docs/research/iconos.csv */
+    unsigned columns = marks && cf_hmi_has_marks() ? 2u : 1u;
     int b, r;
     if (!H.ready || n <= 0)
         return -1;
     b = g_cur ^ 1;
     if (!g_map_ready[b]) {
-        H.map_ctor(g_map[b], 10);
+        H.map_ctor(g_map[b][0], 10);
+        H.map_ctor(g_map[b][1], 10);
         g_map_ready[b] = 1;
     } else {
-        H.map_clear(g_map[b]); /* borra Variants: delete del contenedor y su texto */
+        H.map_clear(g_map[b][0]); /* borra Variants: delete del contenedor y su texto */
+        H.map_clear(g_map[b][1]);
     }
     for (r = 0; r < n; ++r) {
-        unsigned short w[CF_ROW_MAX];
-        unsigned key = (unsigned)r;
-        void **cont; /* SH4: vptr en +0, BasicString en +4 */
-        void **cell;
-        cf_utf8_to_utf16(rows[r], w, CF_ROW_MAX);
-        cont = (void **)H.nw(8);
-        if (!cont)
-            return -1;
-        cont[0] = H.vt_wstr + 8;
-        H.wstr(&cont[1], w);
-        cell = H.map_idx(g_map[b], &key);
-        *cell = cont; /* Variant = puntero al contenedor; la celda es nueva */
+        if (columns == 2u) {
+            if (marks[r]) {
+                void **cont = (void **)H.nw(12); /* vptr, id, kind: as clone() of the firmware */
+                if (!cont) return -1;
+                cont[0] = H.vt_image + 8;
+                H.image(&cont[1], image[marks[r]]);
+                if (put_cell(g_map[b][0], (unsigned)r, cont)) return -1;
+            } else if (put_text(g_map[b][0], (unsigned)r, "")) return -1;
+        }
+        if (put_text(g_map[b][columns - 1u], (unsigned)r, rows[r])) return -1;
     }
-    H.table_ctor(g_table[b], g_map[b], 1);
+    H.table_ctor(g_table[b], g_map[b][0], columns);
     H.upd_table(H.app, model, g_table[b]);
     g_cur = b;
     return 0;

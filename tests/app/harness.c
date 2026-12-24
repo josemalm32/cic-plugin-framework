@@ -21,6 +21,7 @@ static pthread_mutex_t state_lock = PTHREAD_MUTEX_INITIALIZER;
 static int turn_wanted, leave_wanted, visible, notices, pages, closes, enters;
 static char page_title[64], log_text[4096], fixed[64] = "?";
 static int refuse_page;
+static unsigned form_rows, form_mark = 9;
 static const CicFwModuleV1 *module;
 static void *self;
 static CicFwHostV1 host;
@@ -69,6 +70,14 @@ static int h_notice(void *c, const CicFwNoticeV1 *n)
     if (n->ms == CICFW_NOTICE_FIXED) snprintf(fixed, sizeof fixed, "%s", n->text);
     else if (!strcmp(n->text, "Hello from an isolated app") && n->ms == 4000) ++notices;
     return 0;
+}
+
+static int h_form(void *c, const CicFwHmiRowV1 *r, uint32_t n)
+{
+    (void)c;
+    form_rows = n;
+    form_mark = r[8].kind * 2u + r[8].checked;
+    return r[0].kind == CICFW_ROW_BUTTON ? 0 : -1;
 }
 
 static int spawn_app(const char *id, const char *path, char *const argv[], int in, int out)
@@ -176,11 +185,11 @@ static void check_log(const char *root)
     check(found, "logging switched on while the app runs, lines carry the time");
     log_size(root, "plugin.log", "list on screen", &found);
     check(!found, "no list event while the page is open");
-    pick(3); check(wait_row(8, "Engine", 5000), "rows before the page");
+    pick(3); check(wait_row(9, "Engine", 5000), "rows before the page");
     pick(1); pump(300);
-    pick(4); check(wait_row(8, "Services", 3000), "rows sent while the page is open");
+    pick(4); check(wait_row(9, "Services", 3000), "rows sent while the page is open");
     event(CICFW_MOD_EV_FOCUS, 1, 0);
-    check(row_is(8, "Engine"), "rows of the list back at once");
+    check(row_is(9, "Engine"), "rows of the list back at once");
     pump(300);
     log_size(root, "plugin.log", "list on screen, features 196", &found);
     check(found, "told about the way back to the list");
@@ -230,12 +239,19 @@ int main(int argc, char **argv)
 
     check(wait_row(0, "Open the screen", 20000), "starts and sends its rows");
     if (failed) return failed;
-    pick(4); check(wait_row(8, "Services: all correct", 5000), "services and compiler ABI");
+    pick(4); check(wait_row(9, "Services: all correct", 5000), "services and compiler ABI");
     pick(2); check(wait_int(&notices, 1, 3000), "notice");
+    check(row_is(8, "[  ] A check mark"), "text mark without the BMW ones");
+    pick(8); check(wait_row(8, "[x] A check mark", 3000), "text mark ticked");
+    host.hmi_form = h_form;
+    check(row_is(8, "A check mark") && form_rows == 9 && form_mark == CICFW_ROW_CHECK * 2u + 1u, "BMW check mark");
+    pick(8); pump(500);
+    check(row_is(8, "A check mark") && form_mark == CICFW_ROW_CHECK * 2u, "BMW check mark empty");
+    pick(4); check(wait_row(9, "Services: all correct", 5000), "status row after it");
     pick(1); check(wait_int(&pages, 1, 3000) && !strcmp(page_title, "Isolated Demo|Close"), "BMW page");
     event(CICFW_MOD_EV_ACTION, CICFW_HMI_BUTTON, 0); check(wait_int(&closes, 1, 3000), "page button");
     event(CICFW_MOD_EV_FOCUS, 1, 0);
-    pick(3); check(wait_row(8, argc == 4 ? "Engine: result 0" : "Engine: result", 30000), "job and shared diagnosis");
+    pick(3); check(wait_row(9, argc == 4 ? "Engine: result 0" : "Engine: result", 30000), "job and shared diagnosis");
     if (argc == 4) check_log(argv[3]);
 
     pick(0); check(wait_int(&visible, 1, 3000), "full screen");

@@ -40,6 +40,7 @@ typedef struct CfModEnv {
     int (*hmi_options)(int slot, const CicFwHmiOptionsV1 *options);
     int (*hmi_popup)(int slot, const CicFwHmiPopupV1 *popup);
     int (*hmi_notice)(int slot, const CicFwNoticeV1 *notice);
+    int (*hmi_form)(int slot, const CicFwHmiRowV1 *rows, uint32_t count);
 } CfModEnv;
 
 void cf_mod_set_env(const CfModEnv *env);

@@ -58,7 +58,7 @@ if they have changed since.
 | Service | Functions |
 |---|---|
 | Interface | every `cicfw_ui_*` component and the LVGL 8.3 functions |
-| BMW screens | `cfw_hmi_rows`, `_page`, `_screen`, `_options`, `_popup`, `_notice`, `_fullscreen` |
+| BMW screens | `cfw_hmi_rows`, `_form`, `_page`, `_screen`, `_options`, `_popup`, `_notice`, `_fullscreen` |
 | What this CIC can show | `cfw_hmi_features`: pages and notices depend on the HmiMain version |
 | Slow work | `cfw_job`: one background thread, jobs in order, the result handed back to the app thread |
 | Car | `cfw_car_query`: fault memory reading and clearing, live values, through the service shared by all apps |

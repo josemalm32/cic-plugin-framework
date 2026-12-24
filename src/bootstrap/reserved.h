@@ -9,6 +9,14 @@
 #define CF_ACTION_OPEN       101u /* botón Abrir: lo atiende el bootstrap */
 #define CF_MODEL_STATUS      102u /* texto de estado/fallback */
 #define CF_MODEL_APPLIST     103u /* raListModel: filas que rellena el runtime */
+#define CF_COMP_PAGE_LABEL    12u /* etiqueta de CF_MODEL_STATUS en el estado 10 */
+/* Entries of the apps only (packaging/hdd/slot.xml, made by build.py): next to each list, a hidden
+ * one with a narrow first column for the marks. The runtime shows one of the two. */
+#define CF_MODEL_MARKLIST    104u
+#define CF_COMP_PAGE_LIST     14u /* states 10, 30 and 50 */
+#define CF_COMP_NATIVE_LIST   37u
+#define CF_COMP_SCREEN_LIST   54u
+#define CF_COMP_MARKLIST     100u /* + id of the ordinary list */
 #define CF_EVENT_VISIBLE      11u /* tipo de evento de componente: página visible (onContainerVisible) */
 #define CF_PARAM_VISIBLE      23u /* campo del Map de CF_EVENT_VISIBLE: bool visible */
 #define CF_STATE_APPS         10u /* hmiState Apps: su foco abre el runtime */

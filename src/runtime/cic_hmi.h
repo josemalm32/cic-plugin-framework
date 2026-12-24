@@ -11,8 +11,12 @@
 /* 0 si están todos los símbolos; si no, el resto de llamadas no hacen nada. */
 int cf_hmi_init(void *native_app);
 
-/* Publica filas UTF-8 en una raListModel (1 columna). 0 si se envió. */
-int cf_hmi_set_rows(unsigned model, char rows[][CF_ROW_MAX], int n);
+/* Publica filas UTF-8 en una raListModel (1 columna, 2 con marks). 0 si se envió. */
+int cf_hmi_set_rows(unsigned model, char rows[][CF_ROW_MAX], const unsigned char *marks, int n);
+
+/* marks: one per row, drawn in a column of its own before the text (NULL = no column). */
+enum { CF_MARK_NONE, CF_MARK_BOX, CF_MARK_TICKED, CF_MARK_CHOSEN };
+int cf_hmi_has_marks(void);
 
 /* Texto UTF-8 en un raDataModel. */
 int cf_hmi_set_bool(unsigned model, int value);
