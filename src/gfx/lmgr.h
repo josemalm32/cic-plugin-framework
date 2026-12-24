@@ -15,8 +15,8 @@ typedef struct {
     void (*unmap)(void *, int);
     int (*update)(void *, int);
     int (*show)(void *, int);
-    /* Optional: bring rectangle x,y,w,h (source rows stride apart) to every mapped
-     * buffer itself, sending only what changed and the whole image to new buffers.
+    /* Optional: bring rectangle x,y,w,h (source rows stride apart) to the buffer that the
+     * next update shows, with everything that buffer missed since it was last shown.
      * 1 something sent, 0 nothing changed, -1 error. NULL = cf_gfx_blit_rect. */
     int (*push)(void *, const unsigned char *, unsigned, int, int, int, int);
 } CfLmgrOps;

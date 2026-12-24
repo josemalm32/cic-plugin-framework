@@ -60,7 +60,7 @@ GF/lmgr call.
 ## Private adapter and provenance
 
 Separate process, displayable **301** (avoids using the splash's cid 300). Connection,
-registration, GetVfb, full GF blit to all known buffers, UpdateVfb, new
+registration, GetVfb, writing the buffer it names, UpdateVfb, new
 VFB query and presentation. A new buffer receives the full image before
 the next update. Up to four buffers; rejected if the limit is exceeded.
 The **first field** of the VFB is the main SID. The native implementation of
@@ -69,7 +69,8 @@ The **first field** of the VFB is the main SID. The native implementation of
 while 10 is another small surface. The other two fields are not
 interpreted as color buffers. Queries after UpdateVfb discover the other
 color buffers. A current SID that is not accessible aborts even if there are old buffers
-in cache. Unsupported formats abort without showing the demo.
+in cache. The layer manager keeps two buffers: GetVfb names the hidden one (`layermanager` 0x080508a4) and
+UpdateVfb brings it to the front without copying (0x080508f0, displayable registered with flags 0). Unsupported formats abort without showing the demo.
 
 Our own minimal GF declarations, cross-checked against the local CIC library:
 `01_extracted/HIGH_ECE_USA/usr/lib/libgf.so.1`, SHA256
@@ -82,7 +83,8 @@ require 32-bit SH4 pointers and correct vaddr/flags offsets.
 `_gf_get_format` VA 0xce80: driver 0x20000005 -> GF BGRA8888 **0x1420**;
 driver 0x10000003 -> GF RGB565 LE **0x1310**. Those targets are accepted; other
 formats are discarded. The flags are not interpreted (`0x1028079` observed).
-The provider keeps a cached copy of the image shown and sends only the runs that differ. On the first
+The provider keeps a cached copy of what each buffer holds, writes only the hidden buffer and sends only the runs
+that differ from the newest frame. If a buffer is still the hidden one after UpdateVfb, it writes all of them. On the first
 frame it times CPU writes to `vaddr` (BGRA8888 only, checked by reading back, in the byte order GF
 stores two known pixels) against the GF blit and
 keeps the faster one; without a usable `vaddr` it always uses GF. For that blit, each target has a BGRA8888 staging image in its own memory, wrapped by means of
@@ -90,7 +92,7 @@ keeps the faster one; without a usable `vaddr` it always uses GF. For that blit,
 `gf_draw_blit2`, `gf_draw_flush` and `gf_draw_end`, and GF does the format conversion.
 SID, format and dimensions are validated; the core requires the exact screen size.
 The context, source surface and own memory are released when the target is removed.
-Additional cost: one BGRA8888 image per known buffer (up to four).
+Additional cost: one BGRA8888 image per known buffer (up to four) and the staging image.
 LVGL canvas BGRA8888, partial drawing buffer of 32 rows and monotonic clock.
 All LVGL calls are made on a single thread. There are no BMW APIs in the public SDK.
 

@@ -21,6 +21,7 @@ TESTS = {
     "test_gfx_pixels": ["tests/host/test_gfx_pixels.c", "src/gfx/pixels.c"],
     "test_gfx_lmgr": ["tests/host/test_gfx_lmgr.c", "src/gfx/lmgr.c", "src/gfx/pixels.c"],
     "test_gfx_qnx": ["tests/host/test_gfx_qnx.c"],
+    "test_gfx_swap": ["tests/host/test_gfx_swap.c", "src/gfx/lmgr.c", "src/gfx/pixels.c"],
     "test_routes": ["tests/host/test_routes.c", "src/runtime/menu.c",
                     "src/runtime/catalog.c", "src/runtime/plugin_ini.c"],
     "test_plugins": ["tests/host/test_plugins.c", "src/runtime/plugin_ini.c",
@@ -43,7 +44,7 @@ def main() -> int:
     rc = 0
     for name, srcs in TESTS.items():
         exe = OUT / (name + ".exe")
-        extra = ["-std=gnu99"] if name in ("test_gfx_qnx", "test_gfx_sdk") else []
+        extra = ["-std=gnu99"] if name in ("test_gfx_qnx", "test_gfx_swap", "test_gfx_sdk") else []
         if name == "test_routes":
             extra = ["-DCF_ROUTES"]
         if name == "test_plugins":
@@ -56,7 +57,7 @@ def main() -> int:
             libs = ["-lws2_32", "-static"] if os.name == "nt" else ["-lpthread"]
         if name == "test_notice":
             extra = ["-Wno-pedantic"]
-        if name == "test_gfx_qnx" and os.name == "nt":
+        if name in ("test_gfx_qnx", "test_gfx_swap") and os.name == "nt":
             libs = ["-static"]  # clock_gettime: no winpthread DLL in PATH
         cmd = ["gcc", *FLAGS, *extra, *[str(ROOT / s) for s in srcs], "-o", str(exe), *libs]
         if subprocess.call(cmd) != 0:

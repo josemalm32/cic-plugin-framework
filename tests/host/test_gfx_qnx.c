@@ -86,7 +86,7 @@ int main(void)
         assert(cf_qnx_lmgr_ops.update(&q,301)==0 && updates==1);
         if (direct<0) { fail_blit=1; frame[0]^=0xffu; assert(push(&q,0,0,2,2)<0 && begins==ends); fail_blit=0; }
         cf_qnx_lmgr_ops.unmap(&q,66);
-        assert(q.master==0 && q.shadow==0); /* last buffer gone: shared memory freed */
+        assert(q.master==0 && !q.image[0] && !q.span[0]); /* last buffer gone: shared memory freed */
         cf_qnx_gfx_finish(&q);
         assert(source_frees==1 && target_frees==1 && context_frees==1);
     }

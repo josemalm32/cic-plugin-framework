@@ -4,6 +4,13 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.11.1 — less to send to the screen
+
+- The graphics provider writes only the hidden screen buffer, which is the one the next update shows. It wrote both. A new page
+  needs half the data before it appears, and moving gauges about a third less. Apps get it without being rebuilt.
+- If the buffers do not swap as expected the provider writes both, as before. The app log states it as `overlay buffers:`.
+- The provider no longer logs the buffer of every frame.
+
 ## 0.11.0 — shared diagnosis for every app
 
 - `cfwdiagd` keeps its connection when an ECU misses a reply or the CIC reports a MOST error, so the next request does not wait

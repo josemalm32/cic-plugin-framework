@@ -15,7 +15,12 @@ typedef struct {
     int direct;            /* 0 not measured, 1 CPU writes to the VFB, -1 GF blit from master */
     /* Byte k of a VFB pixel is byte order[k] of our BGRA pixel, or fixed[k] if order[k] is 4. */
     unsigned char order[4], fixed[4];
-    unsigned char *shadow; /* cached copy of what every non-fresh VFB shows */
+    unsigned char *image[CF_GFX_MAX_BUFFERS + 1]; /* cached copy of what each VFB holds */
+    short *span[CF_GFX_MAX_BUFFERS + 1]; /* per row, columns that may differ from the newest frame */
+    int newest;            /* VFB with the newest frame, -1 none */
+    int hidden, written;   /* SID that GetVfb named last / that the last push wrote; 0 none */
+    int swaps;             /* the swap was seen */
+    int all;               /* the VFBs do not swap as expected: write every one of them */
     /* One staging image shared by every VFB source, for the GF blit. */
     unsigned char *master;
     int master_w, master_h;
