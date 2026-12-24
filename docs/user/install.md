@@ -15,9 +15,9 @@
    ```text
    copie_scr.sh        installer (encoded)
    LEEME.TXT           short instructions
-   CFW/                CFW.so CFW.xml CFW.manifest runtime.so pkg.sh cfwtool cfwsplash cfwdiagd
+   CFW/                CFW.so CFW.xml CFW.manifest runtime.so pkg.sh cfwtool cfwsplash cfwdiagd cicfw-app
                        libcicfw-gfx.so LVGL-LICENCE.txt slots.sh slot.xml slot.manifest
-   plugins/<id>/       apps: installed ones are updated, new ones go through Settings > CFW (optional)
+   plugins/<id>/       apps (optional): new ones are installed and older ones updated
    ```
 
 3. With the CIC already started, insert the stick. A progress screen appears.
@@ -35,7 +35,7 @@ The installer writes its report to `CFWINSTALL.TXT` on the stick. It never touch
 3. Before writing to flash, checks the free space (at least 64 KiB) and saves the current flash files in `CFWBACKUP/<n>/` on the
    stick.
 4. Writes `CFW.so`, `CFW.xml` and `CFW.manifest` to `/mnt/EFS_RO/Hmi/data/ro/Plugins/CFW/`.
-5. Updates the installed apps the stick carries in a higher version (see [app updates](#app-updates)).
+5. Installs the new apps on the stick and updates the installed ones that are older (see [app updates](#app-updates)).
 6. Writes the sixteen BMW menu entries, one per installed app and the rest hidden for later ones (see [using CFW](using-cfw.md#app-entries)).
 7. Reboots only if something changed: `INSTALLED_REBOOTING` reboots, `UP_TO_DATE_NO_REBOOT` does not.
 

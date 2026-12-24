@@ -19,6 +19,8 @@ Texts follow the CIC language (Spanish or English).
 
 ### Installing an app
 
+A stick with CFW and apps needs no menu: the [USB installer](install.md#app-updates) installs them. To add an app to a CIC that already has CFW:
+
 1. Copy the app folder to `plugins/<id>/` on a USB stick (an app release ZIP already has this layout; it can share the stick with
    the CFW package).
 2. Insert the stick and open **Settings > CFW > Install and manage apps**.

@@ -278,7 +278,7 @@ def stage_usb(pkg, cfwtool):
         'Insertar con el CIC ya arrancado. Informe: CFWINSTALL.TXT. Reinicia solo si cambia algo.\r\n'
         'Desinstalar: crear un archivo vacio CFW/uninstall (y CFW/uninstall_apps para borrar apps).\r\n'
         'Liberar espacio en /mnt/hbdebug: crear un archivo vacio CFW/clean_space (borra restos CicCmd*).\r\n'
-        'Apps: carpeta plugins/. Las ya instaladas se actualizan solas; las nuevas, desde Settings > CFW.\r\n'
+        'Apps: carpeta plugins/. Las nuevas se instalan y las anteriores se actualizan solas. Gestion: Settings > CFW.\r\n'
         'Solo las apps instaladas tienen entrada BMW (menu=, max. 16).\r\n'
         'Espera a que termine la operacion y reinicia el CIC para aplicar cambios.\r\n'
         'Requiere REMOTE_HMI activo (como AAPlugin).\r\n').encode('ascii'))

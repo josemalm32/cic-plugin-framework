@@ -227,6 +227,7 @@ for (;;) {
 | `19` | `19 01/02/04/06/0A ...` | UDS read DTC information |
 | `3E` | `3E 00/80/01/02` | tester present |
 | `2C 10` | `2C 10 <id16>` up to 16 ids | KWP DDE live values, answered `6C 10 <data>` |
+| `2C F0` | `04` clears the block, then `{02 position size id16 01}` defines it | KWP dynamic block in ECU RAM, read with `21 F0` |
 | `2C 01` / `2C 03` | on `F2xx` / `F3xx` only | UDS dynamic DID in ECU RAM: `03` clear (4 bytes), `01` define by DID (multiples of 4 after the header). Used by BMW `STATUS_BLOCK` jobs |
 
 Everything else is refused, notably `10`, `11`, `27`, `2E`, `2F`, `30`, `31`, `34` to `37`, `3B` and `85`.
@@ -337,7 +338,7 @@ The exit code is that of the last request. A refused request prints `refused` an
 ## Jobs from a PRG
 
 The CIC does not interpret EDIABAS PRG files. A PRG-to-job table is generated on the PC with EdiabasLib and
-shipped as data: see [N57 Monitor](https://github.com/josemalm32/cic-n57-monitor) (`tools/kwp_catalog.py` for KWP,
+shipped as data: see [Live Monitor](https://github.com/josemalm32/cic-live-monitor) (`tools/kwp_catalog.py` for KWP,
 `tools/diag_catalog.py` for UDS) and its profile format.
 
 ## Limits and open points

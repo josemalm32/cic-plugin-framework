@@ -16,13 +16,16 @@ the entry starts as soon as its XML appears ([menu entries](../develop/menu-entr
 | Bootstrap (`CFW.so`, shared by the `R00..R15` manifests) | flash `EFS_RO` | about 11 KiB, budget 16 KiB | factory, trampolines for reserved ids, loader state machine | diagnosis, graphics, module catalog, PRG |
 | Runtime (`runtime.so`) | HDD | about 30 KiB | menu, catalog, install driver, modules, BMW adapter, log | UI engine |
 | Native modules | HDD, loaded in HmiMain | per app | rows, selection, events | blocking I/O, LVGL |
+| Isolated apps (`cicfw-app` + `app.so`) | HDD, own process | per app | rows, BMW pages, LVGL, diagnosis | BMW classes |
 | `exec` apps, renderers | HDD, own process | per app | UI, services, diagnosis | BMW classes |
+| Diagnosis service (`cfwdiagd`) | HDD, own process | one for all apps | the MOIP session and its request queue | UI, BMW classes |
 
 Decisions that follow from this:
 
 - The name `CFW` has three letters, like the `AAP` and `CMD` plugins.
 - The bootstrap registers every handler (trampoline) in the factory. The runtime never calls `addHandler`.
-- `exec` runs in a separate process. `native` shares HmiMain and requires trust: see [Trust](#trust-and-isolation).
+- `app` and `exec` run in a separate process. `native` shares HmiMain and requires trust: see [Trust](#trust-and-isolation).
+  New apps should be `app`: see [isolated apps](../develop/apps.md).
 - Own graphics run in a separate process with LVGL on the layer manager, the same path the Android Auto installer splash uses.
 - The public SDK is a versioned C API. Implementations may be C++ compatible with the SH4 compiler (no STL, exceptions or RTTI across
   the boundary).
@@ -81,13 +84,13 @@ A missing symbol, a null or incompatible descriptor or a failed attach gives REJ
 
 ### Events
 
-The bootstrap registers one trampoline per reserved id of `CFW.xml`: actions 110 to 117 and, when the profile exports
+The bootstrap registers one trampoline per reserved id of `CFW.xml`: actions 110 to 123 and, when the profile exports
 `addDataUpdateHandler` (resolved by `dlsym`), data updates 230 to 243. A trampoline forwards `(kind, id, borrowed Parcel)` only in
 ATTACHED. The Parcel is opaque outside the BMW adapter and valid only during the call. There is no menu SDK in the bootstrap.
 
 ## Runtime to module contract
 
-[`include/cicfw/module.h`](../../include/cicfw/module.h), V1 since framework ABI 2, extended to ABI 4. See [plugins](../develop/plugins.md) for the
+[`include/cicfw/module.h`](../../include/cicfw/module.h), V1 since framework ABI 2, extended with optional host functions and capability bits since then. See [plugins](../develop/plugins.md) for the
 calls and [SDK contracts](../develop/contracts.md) for host extensions, logging and data directories.
 
 Order: `query`, validation (`abi_major`, `struct_size`, mandatory functions), `init`, then `rows` / `select` / `event` any number of times,
@@ -97,7 +100,7 @@ then `shutdown`. `shutdown` happens when the plugin is deleted or the runtime cl
 
 In V1 every `native` module receives `native_app` as a borrowed opaque pointer and runs inside HmiMain. Load only trusted,
 reviewed modules: a fault in `dlopen`ed third-party code is not isolated. Version incompatibilities are shown as unavailable without
-invoking callbacks. Separation by `CICFW_CAP_NATIVE` belongs to the original design and is not enforced by the current loader.
+invoking callbacks. An isolated app has none of this access: it talks to CFW through pipes and its crash ends only its process. Separation by `CICFW_CAP_NATIVE` belongs to the original design and is not enforced by the current loader.
 
 ## Data and ownership
 
@@ -126,11 +129,11 @@ invoking callbacks. Separation by `CICFW_CAP_NATIVE` belongs to the original des
 Ids 101 and 110 are reserved without a visible button. Models 230 to 243 and their types: [`reserved.h`](../../src/bootstrap/reserved.h).
 `build.py` fails if `reserved.h` and `CFW.xml` disagree. Which interface fits which need: [hmi-page](../develop/bmw-page.md).
 
-## HDD services (proposal)
+## Shared diagnosis
 
-Diagnosis and EDIABAS-style services are separate processes over local IPC with a version, a maximum length and a request id;
-results carry a monotonic timestamp, status and unit, and a timeout invalidates the value. The HMI thread never waits for a
-diagnostic answer. A working read-only diagnosis transport exists today as a static library: [MOIP API](../develop/moip-api.md).
+`cfwdiagd` is a separate process that holds the only MOIP session with the car. Apps are its clients (`diagc.h`): their requests are
+queued, the app on screen goes first, equal requests share one answer, and only the read-only allowlist plus clear-all-DTC is
+accepted. The HMI thread never waits for a diagnostic answer. See the [MOIP API](../develop/moip-api.md#shared-service).
 
 ## Further reading
 
