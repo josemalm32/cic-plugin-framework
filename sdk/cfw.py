@@ -80,9 +80,9 @@ def validate_project(root, project):
     if ((project/'plugin.ini').stat().st_size>2048 or not name or len(name.encode('utf-8'))>31
         or any(ord(c)<32 or c in ';#' for c in name)
         or not re.fullmatch(r'[A-Za-z0-9._-]{1,15}',p.get('version',''))
-        or p.get('min_framework') not in (('5','6') if isolated else ('3','4','5','6')) or p.get('autostart','0') not in ('0','1')
+        or p.get('min_framework') not in (('5','6','7') if isolated else ('3','4','5','6','7')) or p.get('autostart','0') not in ('0','1')
         or p.get('menu','Multimedia') not in MENUS):
-        raise ValueError('Invalid plugin metadata: name 1..31 UTF-8 bytes, version 1..15 safe characters, min_framework=5/6 (type=app) or 3/4/5/6, autostart=0/1, menu=' + '/'.join(sorted(MENUS)))
+        raise ValueError('Invalid plugin metadata: name 1..31 UTF-8 bytes, version 1..15 safe characters, min_framework=5/6/7 (type=app) or 3/4/5/6/7, autostart=0/1, menu=' + '/'.join(sorted(MENUS)))
     for name in ('app.c',) if isolated else ('app.c', 'app.h', 'adapter.c', 'renderer.c', 'recovery.c', 'transport.h'):
         if not (project / name).is_file() or (project / name).is_symlink():
             raise ValueError('Missing/unsafe project file: ' + name)

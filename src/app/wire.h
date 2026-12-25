@@ -24,7 +24,7 @@ enum {
     CF_APP_READY = 32, /* a flags, b data mask */
     CF_APP_BEAT,
     CF_APP_ROW,       /* a index, text; of a form: b CICFW_ROW_*, c checked */
-    CF_APP_ROWS,      /* a count: use the rows sent before; b 1 = they are a form */
+    CF_APP_ROWS,      /* a count: use the rows sent before; b 1 = they are a form; c 1 = with their own Back */
     CF_APP_ENTER,
     CF_APP_LEAVE,
     CF_APP_NOTICE,    /* a ms, b style, text */
@@ -36,7 +36,9 @@ enum {
 /* Same values as in cicfw/app.h, which HmiMain code cannot include (LVGL); host.c compares them. */
 #define CF_APP_SILENCE_MS 8000u
 #define CF_APP_BACKGROUND 1u
-#define CF_APP_LIST 1u /* HMI id */
+#define CF_APP_LIST 1u /* HMI ids */
+#define CF_APP_SHOWN 2u
+#define CF_APP_HIDDEN 3u
 /* READY flags: those of CfwApp plus this one. */
 #define CF_APP_HAS_SCREEN 0x100u
 

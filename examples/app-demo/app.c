@@ -12,7 +12,7 @@ static lv_obj_t *card, *gauge;
 static unsigned opens, seconds;
 static uint32_t since;
 static CfwCarReply reply; /* written by the job, read by its done callback */
-static int car_result, marked;
+static int car_result, units, marked;
 
 static void show_rows(const char *last)
 {
@@ -25,6 +25,7 @@ static void show_rows(const char *last)
     rows[ROW_MARK].kind = CICFW_ROW_CHECK;
     rows[ROW_MARK].checked = marked;
     rows[ROWS].text = last;
+    cfw_hmi_own_back(marked); /* only to see both */
     cfw_hmi_form(rows, last ? ROWS + 1 : ROWS);
 }
 
@@ -35,6 +36,13 @@ static void ask_engine(void *unused)
     static const uint8_t ident[] = {0x1a, 0x80};
     static const CfwCarStep step = {ident, sizeof ident};
     (void)unused;
+    static CfwCarIdent found[CFW_CAR_IDENT_MAX];
+    CfwCarReply route;
+    int ready = cfw_car_ready(&route);
+    cfw_log("route %d, %.*s", ready, (int)route.size, (const char *)route.bytes);
+    cfw_lock();
+    cfw_unlock();
+    units = cfw_car_identify_all(0xef, &step, found, CFW_CAR_IDENT_MAX, 800, 400);
     car_result = cfw_car_query(0x12, &step, 1, 0, 1500, &reply);
 }
 
@@ -44,7 +52,7 @@ static void engine_answered(void *unused)
 {
     char text[CICFW_ROW_MAX];
     (void)unused;
-    snprintf(text, sizeof text, "Engine: result %d, %u bytes", car_result, (unsigned)reply.size);
+    snprintf(text, sizeof text, "Engine: result %d, %u bytes, %d units", car_result, (unsigned)reply.size, units);
     cfw_log("%s", text);
     show_rows(text);
 }
@@ -157,6 +165,7 @@ static void hmi(uint32_t id)
 {
     if (id == CICFW_HMI_BUTTON) cfw_hmi_page(0);
     if (id == CFW_HMI_LIST) cfw_log("list on screen, features %u", (unsigned)cfw_hmi_features());
+    if (id == CFW_HMI_SHOWN || id == CFW_HMI_HIDDEN) cfw_log("page %s", id == CFW_HMI_SHOWN ? "in front" : "covered");
     if (id == CICFW_HMI_TOOL1) cfw_hmi_notice("Fixed text", CICFW_NOTICE_FIXED, 0);
 }
 

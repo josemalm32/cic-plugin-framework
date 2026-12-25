@@ -22,6 +22,9 @@ of an app is full the record waits in a queue. What an app asks from the BMW int
 its next turn, within about 100 ms, and only while that app is on screen; a page that could not be shown is answered with
 `CFW_HMI_LIST`.
 
+While a BMW page or screen of the app is open, its focus changes go to `hmi` as `CFW_HMI_SHOWN` and `CFW_HMI_HIDDEN` and never
+to the full screen. A hidden event in the first second is part of the change to the page and is dropped.
+
 `cfw_log` writes to `logs/<id>/plugin.log` with the time in front. The host follows the Logging switch while it runs and renames
 a log of 1 MB to `plugin.log.1`.
 
@@ -35,7 +38,7 @@ a log of 1 MB to `plugin.log.1`.
 | the app ends in any way | its BMW page closes and its fixed notice is removed |
 | shutdown or uninstall | `stop` runs; the process is killed if it has not ended in 3 s |
 
-The host runs with a lower priority than HmiMain.
+The host runs with a lower priority than HmiMain and rests after each frame as long as the frame took, 300 ms at most.
 
 ## Compatibility of the two compilers
 

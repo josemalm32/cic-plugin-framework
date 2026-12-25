@@ -40,8 +40,15 @@
 #define HIDDEN_MS 100u
 #define BEAT_MS 1000u
 #define JOBS 16u
+#define REST_MS 300u /* longest rest after a slow frame */
 
-typedef char same_values[CF_APP_SILENCE_MS == CFW_APP_HANG_MS && CF_APP_BACKGROUND == CFW_APP_BACKGROUND ? 1 : -1];
+typedef char same_values[CF_APP_SILENCE_MS == CFW_APP_HANG_MS && CF_APP_BACKGROUND == CFW_APP_BACKGROUND &&
+                         CF_APP_LIST == CFW_HMI_LIST && CF_APP_SHOWN == CFW_HMI_SHOWN &&
+                         CF_APP_HIDDEN == CFW_HMI_HIDDEN && CFW_CAR_NO_SERVICE == CICFW_DIAGC_NO_SERVICE &&
+                         CFW_CAR_MOST == CICFW_DIAGC_MOST && CFW_CAR_LOST == CICFW_DIAGC_LOST &&
+                         CFW_CAR_OPEN == CICFW_DIAGC_OPEN && CFW_CAR_IDENT_MAX == CICFW_DIAGC_ALL_MAX &&
+                         CFW_CAR_IDENT_BYTES == CICFW_DIAGC_ALL_BYTES &&
+                         sizeof(CfwCarIdent) == sizeof(CicFwDiagIdent) ? 1 : -1];
 
 static CfwApp app;
 static const char *app_dir, *app_id, *app_name, *self_path;
@@ -171,6 +178,10 @@ static int strings_up(unsigned kind, unsigned a, int none, const char *const *s,
     return post(&m);
 }
 
+static volatile int own_back;
+
+void cfw_hmi_own_back(int on) { own_back = on != 0; }
+
 static int send_rows(const char *const *rows, const CicFwHmiRowV1 *form, unsigned count)
 {
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -187,7 +198,11 @@ static int send_rows(const char *const *rows, const CicFwHmiRowV1 *form, unsigne
         snprintf(m.text, CICFW_ROW_MAX, "%s", text ? text : "");
         rc = post(&m);
     }
-    if (!rc) rc = signal_up(CF_APP_ROWS, count, form != 0);
+    if (!rc) {
+        memset(&m, 0, sizeof m);
+        m.kind = CF_APP_ROWS; m.a = count; m.b = form != 0; m.c = (uint32_t)own_back;
+        rc = post(&m);
+    }
     pthread_mutex_unlock(&lock);
     return rc;
 }
@@ -319,6 +334,11 @@ static int in_job(void)
     return job_started && pthread_equal(pthread_self(), job_thread);
 }
 
+static pthread_mutex_t app_lock = PTHREAD_MUTEX_INITIALIZER;
+
+void cfw_lock(void) { pthread_mutex_lock(&app_lock); }
+void cfw_unlock(void) { pthread_mutex_unlock(&app_lock); }
+
 void cfw_sleep_ms(uint32_t ms)
 {
     uint32_t begun = cfw_time_ms();
@@ -347,35 +367,63 @@ static void finish_jobs(void)
 /* ---- car ---- */
 
 #define IN_USE_MS 30000u /* after a press on its BMW list or page the app counts as in use */
-static volatile int on_screen, pressed;
+static volatile int on_screen, on_page, pressed; /* full screen; BMW page or screen in front */
 static volatile uint32_t pressed_at;
 
 static void touched(void) { pressed_at = cfw_time_ms(); pressed = 1; }
 
-int cfw_car_query(unsigned ecu, const CfwCarStep *steps, unsigned count,
-                  uint32_t max_age_ms, uint32_t timeout_ms, CfwCarReply *reply)
+/* NULL outside a job: the connection belongs to that thread. */
+static CicFwDiagClient *car(void)
 {
-    static CicFwDiagClient client; /* job thread only */
+    static CicFwDiagClient client;
     static int ready;
-    CicFwDiagStep s[CICFW_DIAGC_STEPS];
-    CicFwDiagReply r;
-    unsigned i;
-    int rc;
-    if (!reply) return -1;
-    memset(reply, 0, sizeof *reply);
-    if (!in_job() || !steps || !count || count > CICFW_DIAGC_STEPS) return -1;
+    if (!in_job()) return 0;
     if (!ready) {
         cicfw_diagc_init(&client);
         client.cancel = &cancelled;
         ready = 1;
     }
-    for (i = 0; i < count; ++i) { s[i].bytes = steps[i].bytes; s[i].size = steps[i].size; }
-    client.background = !on_screen && !(pressed && cfw_time_ms() - pressed_at < IN_USE_MS);
-    rc = cicfw_diagc_query(&client, ecu, s, count, max_age_ms, timeout_ms, &r);
-    if (rc < 0) return rc; /* the reason is for the log of the service */
-    reply->size = r.size; reply->nrc = r.nrc; reply->cached = r.cached; reply->age_ms = r.age_ms;
-    memcpy(reply->bytes, r.bytes, r.size < sizeof reply->bytes ? r.size : sizeof reply->bytes);
+    client.background = !on_screen && !on_page && !(pressed && cfw_time_ms() - pressed_at < IN_USE_MS);
+    return &client;
+}
+
+static int answer(int rc, const CicFwDiagReply *r, CfwCarReply *reply)
+{
+    reply->size = r->size; reply->nrc = r->nrc; reply->cached = r->cached; reply->age_ms = r->age_ms;
+    memcpy(reply->bytes, r->bytes, r->size < sizeof reply->bytes ? r->size : sizeof reply->bytes);
     return rc;
+}
+
+int cfw_car_query(unsigned ecu, const CfwCarStep *steps, unsigned count,
+                  uint32_t max_age_ms, uint32_t timeout_ms, CfwCarReply *reply)
+{
+    CicFwDiagClient *client = car();
+    CicFwDiagStep s[CICFW_DIAGC_STEPS];
+    CicFwDiagReply r;
+    unsigned i;
+    if (!reply) return -1;
+    memset(reply, 0, sizeof *reply);
+    if (!client || !steps || !count || count > CICFW_DIAGC_STEPS) return -1;
+    for (i = 0; i < count; ++i) { s[i].bytes = steps[i].bytes; s[i].size = steps[i].size; }
+    return answer(cicfw_diagc_query(client, ecu, s, count, max_age_ms, timeout_ms, &r), &r, reply);
+}
+
+int cfw_car_ready(CfwCarReply *reply)
+{
+    CicFwDiagClient *client = car();
+    CicFwDiagReply r;
+    if (!reply) return -1;
+    memset(reply, 0, sizeof *reply);
+    return client ? answer(cicfw_diagc_ready(client, &r), &r, reply) : -1;
+}
+
+int cfw_car_identify_all(unsigned target, const CfwCarStep *request, CfwCarIdent *out, unsigned max,
+                         uint32_t response_ms, uint32_t idle_ms)
+{
+    CicFwDiagClient *client = car();
+    if (!client || !request || !out || !max) return -1;
+    return cicfw_diagc_identify_all(client, target, request->bytes, request->size, (CicFwDiagIdent *)out, max,
+                                    response_ms, idle_ms);
 }
 
 /* ---- files ---- */
@@ -493,7 +541,7 @@ static int visible, opened, width, height, need_full;
 static unsigned char *pixels;
 static lv_color_t *draw_pixels;
 static CicFwUi *ui;
-static int dirty, dx1, dy1, dx2, dy2;
+static int dirty, dx1, dy1, dx2, dy2, drawn;
 
 /* Loaded on demand and kept out of the symbols an app can see. */
 static const CicFwGfxV1 *graphics(void)
@@ -561,6 +609,37 @@ static pid_t guard_start(void)
     return pid;
 }
 
+static void changed(int x1, int y1, int x2, int y2)
+{
+    if (!dirty) { dirty = 1; dx1 = x1; dy1 = y1; dx2 = x2; dy2 = y2; return; }
+    if (x1 < dx1) dx1 = x1;
+    if (y1 < dy1) dy1 = y1;
+    if (x2 > dx2) dx2 = x2;
+    if (y2 > dy2) dy2 = y2;
+}
+
+/* LVGL has already drawn into pixels. It reports the whole screen here: what changed is in its list. */
+static void flush_direct(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *colors)
+{
+    lv_disp_t *d = _lv_refr_get_disp_refreshing();
+    unsigned i;
+    (void)area; (void)colors;
+    if (lv_disp_flush_is_last(drv)) {
+        for (i = 0; d && i < d->inv_p; ++i) {
+            const lv_area_t *a = &d->inv_areas[i];
+            if (!d->inv_area_joined[i])
+                changed(a->x1 < 0 ? 0 : a->x1, a->y1 < 0 ? 0 : a->y1,
+                        a->x2 >= width ? width - 1 : a->x2, a->y2 >= height ? height - 1 : a->y2);
+        }
+        if (!drawn) { /* what LVGL has not drawn yet is still transparent */
+            uint32_t *p = (uint32_t *)pixels, *end = p + (size_t)width * (size_t)height;
+            while (p < end) *p++ |= 0xff000000u;
+            drawn = 1;
+        }
+    }
+    lv_disp_flush_ready(drv);
+}
+
 static void flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *colors)
 {
     int x1 = area->x1 < 0 ? 0 : area->x1, y1 = area->y1 < 0 ? 0 : area->y1;
@@ -572,13 +651,7 @@ static void flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *colors)
             uint32_t *dst = (uint32_t *)pixels + y * width + x1;
             for (x = 0; x <= x2 - x1; ++x) dst[x] = src[x].full | 0xff000000u;
         }
-        if (!dirty) { dirty = 1; dx1 = x1; dy1 = y1; dx2 = x2; dy2 = y2; }
-        else {
-            if (x1 < dx1) dx1 = x1;
-            if (y1 < dy1) dy1 = y1;
-            if (x2 > dx2) dx2 = x2;
-            if (y2 > dy2) dy2 = y2;
-        }
+        changed(x1, y1, x2, y2);
     }
     lv_disp_flush_ready(drv);
 }
@@ -587,16 +660,19 @@ static int screen_setup(void)
 {
     static lv_disp_draw_buf_t buffer;
     static lv_disp_drv_t driver;
+    int direct = (app.flags & CFW_APP_OWN_UI) != 0;
     pixels = (unsigned char *)calloc((size_t)width * (size_t)height, 4);
-    draw_pixels = (lv_color_t *)calloc((size_t)width * 24u, sizeof *draw_pixels);
-    if (!pixels || !draw_pixels) return -1;
+    if (!direct) draw_pixels = (lv_color_t *)calloc((size_t)width * 24u, sizeof *draw_pixels);
+    if (!pixels || (!direct && !draw_pixels)) return -1;
     lv_init();
-    lv_disp_draw_buf_init(&buffer, draw_pixels, 0, (uint32_t)width * 24u);
+    lv_disp_draw_buf_init(&buffer, direct ? (void *)pixels : (void *)draw_pixels, 0,
+                          (uint32_t)width * (direct ? (uint32_t)height : 24u));
     lv_disp_drv_init(&driver);
     driver.hor_res = (lv_coord_t)width;
     driver.ver_res = (lv_coord_t)height;
     driver.draw_buf = &buffer;
-    driver.flush_cb = flush;
+    driver.flush_cb = direct ? flush_direct : flush;
+    driver.direct_mode = direct;
     if (!lv_disp_drv_register(&driver)) return -1;
     if (!(app.flags & CFW_APP_OWN_UI)) {
         ui = cicfw_ui_create(width, height, app_name);
@@ -675,7 +751,11 @@ static int handle(CfAppMsg *m)
     case CF_APP_KEY: key(m); break;
     case CF_APP_VISIBLE: return show(m->a != 0);
     case CF_APP_SELECT: touched(); if (app.select) app.select((int)m->a); break;
-    case CF_APP_HMI: touched(); if (app.hmi) app.hmi(m->a); break;
+    case CF_APP_HMI:
+        if (m->a <= CF_APP_HIDDEN) on_page = m->a == CF_APP_SHOWN;
+        else touched();
+        if (app.hmi) app.hmi(m->a);
+        break;
     case CF_APP_LANGUAGE: if (app.language) app.language(m->a); break;
     case CF_APP_DATA:
         if (app.data) app.data(m->a, (const uint8_t *)m->text, m->b < sizeof m->text ? m->b : (unsigned)sizeof m->text);
@@ -741,7 +821,7 @@ static int load(void)
 int main(int argc, char **argv)
 {
     CfAppMsg m;
-    uint32_t last, beat, now;
+    uint32_t last, beat, now, took = 0;
     int code, status;
     self_path = argv[0];
     signal(SIGPIPE, SIG_IGN);
@@ -762,9 +842,13 @@ int main(int argc, char **argv)
     last = beat = cfw_time_ms();
     while (!stopped && !code) {
         int budget = 32, n;
+        uint32_t period;
         now = cfw_time_ms();
         {
-            uint32_t period = visible ? FRAME_MS : HIDDEN_MS, spent = now - last;
+            /* Rest as long as the last frame took: the CIC needs its half of the CPU, also to answer the
+             * diagnosis. */
+            uint32_t frame = took + (took < REST_MS ? took : REST_MS), spent = now - last;
+            period = !visible ? HIDDEN_MS : frame > FRAME_MS ? frame : FRAME_MS;
             n = receive(&m, spent < period ? period - spent : 0u);
         }
         while (n > 0 && !code && !leaving) {
@@ -774,11 +858,12 @@ int main(int argc, char **argv)
         if (n < 0) break;
         finish_jobs();
         now = cfw_time_ms();
-        if (!code && !leaving && now - last >= (visible ? FRAME_MS : HIDDEN_MS)) {
+        if (!code && !leaving && now - last >= (visible ? period : HIDDEN_MS)) {
             uint32_t elapsed = now - last;
             last = now;
             if (app.tick) app.tick(elapsed);
             if (visible && !leaving) code = paint(elapsed);
+            took = visible ? cfw_time_ms() - now : 0;
         }
         if (now - beat >= BEAT_MS) {
             beat = now;

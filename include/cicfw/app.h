@@ -24,11 +24,16 @@ extern "C" {
 
 /* flags */
 #define CFW_APP_BACKGROUND 1u /* keeps running after its screen closes; restarted if it fails */
-#define CFW_APP_OWN_UI     2u /* open() receives ui = NULL and draws on lv_scr_act() */
+/* open() receives ui = NULL and draws on lv_scr_act(). The screen must be opaque: CFW 0.12 draws straight
+ * into the frame. */
+#define CFW_APP_OWN_UI     2u
 
 /* hmi(): the BMW list is the one on screen. The page, screen or full screen closed, also with BACK,
  * or the page or screen asked for could not be shown. */
 #define CFW_HMI_LIST 1u
+/* CFW 0.12: the BMW page or screen of the app came to the front, or something else covers it (menu, camera). */
+#define CFW_HMI_SHOWN  2u
+#define CFW_HMI_HIDDEN 3u
 
 typedef struct CfwApp {
     uint32_t abi, struct_size;
@@ -66,6 +71,10 @@ typedef void (*CfwJobFn)(void *arg);
 int cfw_job(CfwJobFn work, CfwJobFn done, void *arg);
 int cfw_job_cancelled(void);     /* 1 when the app is closing: return soon */
 void cfw_sleep_ms(uint32_t ms);  /* jobs only */
+/* CFW 0.12. The one lock of the app, for data shared by the callbacks and a running job. Not recursive. Hold it for a
+ * moment only: never while asking the car or sleeping, or the app thread stops too. */
+void cfw_lock(void);
+void cfw_unlock(void);
 
 /* Files. name: 1..63 characters [A-Za-z0-9._-], no path. */
 #define CFW_DATA  0 /* kept on update */
@@ -80,7 +89,8 @@ int cfw_file_remove(int where, const char *name);
 /* ECU diagnosis through the shared CFW service. Jobs only: it blocks.
  * Reading values, identification and fault memory, and clearing it; every other service is refused.
  * Steps run in order; the reply is the one of the last step.
- * 0 positive, 1 negative (nrc), 2 no answer, -1 refused, cancelled or service missing.
+ * 0 positive, 1 negative (nrc), 2 no answer, -1 refused, cancelled or service missing. With -1, nrc is a
+ * CFW_CAR_* reason and bytes/size hold a short text for the log, without terminator (CFW 0.12).
  * max_age_ms: accept a stored answer that recent (0 = always ask the car). */
 #define CFW_CAR_REPLY_MAX 512u
 #define CFW_CAR_STEPS_MAX 3u
@@ -91,6 +101,25 @@ typedef struct CfwCarReply {
 } CfwCarReply;
 int cfw_car_query(unsigned ecu, const CfwCarStep *steps, unsigned count,
                   uint32_t max_age_ms, uint32_t timeout_ms, CfwCarReply *reply);
+#define CFW_CAR_NO_SERVICE 0u    /* refused, cancelled, or the service cannot be reached */
+#define CFW_CAR_MOST       0x10u /* MOST error: this request only */
+#define CFW_CAR_LOST       0x11u /* the connection to the car ended during the request */
+#define CFW_CAR_OPEN       0x80u /* no connection to the car: CFW_CAR_OPEN + 1, 2 or 3 */
+
+/* CFW 0.12, jobs only. Opens the connection to the car now, which a query does too: 0 = open, -1 = no. */
+int cfw_car_ready(CfwCarReply *reply);
+
+/* CFW 0.12, jobs only. Identification (1A 80 or 22 F1 50) of every ECU at once: target is EF (KWP) or DF
+ * (UDS). Ends when idle_ms pass without another reply, or response_ms without any. Returns the number of
+ * replies, 0 = silence, -1 as above, without the reason. */
+#define CFW_CAR_IDENT_BYTES 24u
+#define CFW_CAR_IDENT_MAX   128u
+typedef struct CfwCarIdent {
+    uint8_t source, size;        /* longer replies are cut */
+    uint8_t bytes[CFW_CAR_IDENT_BYTES];
+} CfwCarIdent;
+int cfw_car_identify_all(unsigned target, const CfwCarStep *request, CfwCarIdent *out, unsigned max,
+                         uint32_t response_ms, uint32_t idle_ms);
 
 /* HMI. Texts are UTF-8 and copied. Pages, options and popup are applied shortly after the call
  * and only while the app is the one on the BMW screen; otherwise they are dropped. */
@@ -98,6 +127,8 @@ int cfw_hmi_rows(const char *const *rows, unsigned count);  /* up to CICFW_ROWS_
 /* The same rows with the check marks of BMW (CICFW_ROW_*). Pressing one calls select() as usual; the app
  * sends the new state. An HmiMain without them shows a text mark instead. */
 int cfw_hmi_form(const CicFwHmiRowV1 *rows, unsigned count);
+/* CFW 0.12. 1 = the rows sent from now on have their own way back or out: CFW does not add its row below. */
+void cfw_hmi_own_back(int on);
 int cfw_hmi_fullscreen(int on);
 int cfw_hmi_page(const CicFwHmiPageV1 *page);       /* NULL returns to the list */
 int cfw_hmi_screen(const CicFwHmiScreenV1 *screen); /* NULL returns to the list */

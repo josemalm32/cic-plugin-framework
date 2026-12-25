@@ -28,13 +28,14 @@
 #endif
 #define CF_APP_RETRIES   3u
 #define CF_APP_STOP_MS   3000u
+#define CF_APP_SETTLE_MS 1000u  /* HmiMain may report hidden while it changes to a page just opened */
 #define QUEUE 64u
 #define HMI_QUEUE 8u
 
 typedef struct { uint32_t kind, a, b, c; } Item;
 
 typedef struct {
-    unsigned n, form;            /* form: rows with a control (hmi_form) */
+    unsigned n, form, back;      /* form: rows with a control (hmi_form); back: with their own way back */
     char text[CICFW_ROWS_MAX][CICFW_ROW_MAX];
     unsigned char kind[CICFW_ROWS_MAX], checked[CICFW_ROWS_MAX];
 } Rows;
@@ -46,6 +47,8 @@ typedef struct {
     char id[CF_ID_MAX], name[CF_NAME_MAX], dir[CF_PATH_MAX];
     int stop, launch, want_full; /* requests of the HMI thread */
     int visible, ready;
+    int page, page_shown;        /* a BMW page or screen of the app is open; it is in front */
+    unsigned page_ms;
     unsigned flags;
     unsigned language, language_sent;
     int log_sent;
@@ -105,6 +108,14 @@ static void set_visible(State *s, int on)
     push(s, CF_APP_VISIBLE, (unsigned)on, 0, 0);
 }
 
+/* The focus of a BMW page or screen. It must never raise the full screen over it. */
+static void page_visible(State *s, int on)
+{
+    if (s->page_shown == on || (!on && now_ms() - s->page_ms < CF_APP_SETTLE_MS)) return;
+    s->page_shown = on;
+    push(s, CF_APP_HMI, on ? CF_APP_SHOWN : CF_APP_HIDDEN, 0, 0);
+}
+
 static void say(State *s, const char *format) /* one %s: the name */
 {
     snprintf(s->status, sizeof s->status, format, s->name);
@@ -115,6 +126,7 @@ static void listed(State *s)
 {
     if (s->list.n) s->rows = s->list;
     s->list.n = 0;
+    s->page = s->page_shown = 0;
     push(s, CF_APP_HMI, CF_APP_LIST, 0, 0);
 }
 
@@ -243,6 +255,7 @@ static void received(State *s, CfAppMsg *m)
     case CF_APP_ROWS:
         s->staged.n = m->a < CICFW_ROWS_MAX ? m->a : CICFW_ROWS_MAX;
         s->staged.form = m->b;
+        s->staged.back = m->c;
         s->rows = s->staged;
         ask = 1;
         break;
@@ -334,7 +347,7 @@ static void ended(State *s, Pipes *p, int failed, const char *why)
     note(s, why);
     pthread_mutex_lock(&s->lock);
     wanted = s->autostart || (s->flags & CF_APP_BACKGROUND);
-    s->ready = s->want_full = 0;
+    s->ready = s->want_full = s->page = s->page_shown = 0;
     s->head = s->count = s->hmi_count = s->rows.n = s->list.n = s->data_new = 0;
     s->retry = 0;
     if (failed) {
@@ -528,7 +541,7 @@ static void apply(State *s, CfAppMsg *m, int shown)
         return;
     }
     if (m->kind == CF_APP_ENTER) {
-        if (s->flags & CF_APP_HAS_SCREEN) h->enter_fullscreen(h->ctx);
+        if ((s->flags & CF_APP_HAS_SCREEN) && !s->page) h->enter_fullscreen(h->ctx);
         return;
     }
     cf_app_unpack(m, t, 8);
@@ -554,7 +567,14 @@ static void apply(State *s, CfAppMsg *m, int shown)
         p.title = t[0]; p.text = t[1]; p.yes = t[2]; p.no = t[3];
         h->hmi_popup(h->ctx, m->c ? 0 : &p);
     }
-    if (rc && (m->kind == CF_APP_PAGE || m->kind == CF_APP_SCREEN) && !m->c) listed(s);
+    if ((m->kind == CF_APP_PAGE || m->kind == CF_APP_SCREEN) && !m->c) {
+        if (rc) listed(s);
+        else if (!s->page) {
+            s->page = 1;
+            s->page_ms = now_ms();
+            page_visible(s, 1);
+        }
+    }
 }
 
 static int32_t m_event(void *self, uint32_t kind, uint32_t id, const void *parcel)
@@ -572,7 +592,11 @@ static int32_t m_event(void *self, uint32_t kind, uint32_t id, const void *parce
         listed(s);
         break;
     case CICFW_MOD_EV_VISIBILITY:
-        set_visible(s, id != 0);
+        if (s->page) page_visible(s, id != 0);
+        else set_visible(s, id != 0);
+        break;
+    case CICFW_MOD_EV_BACK_POLICY:
+        used = s->ready && !s->status[0] && s->rows.n && s->rows.back ? CICFW_BACK_PROVIDED : 0;
         break;
     case CICFW_MOD_EV_KEY: {
         const CicFwKeyEventV1 *k = (const CicFwKeyEventV1 *)parcel;

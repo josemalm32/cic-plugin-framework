@@ -188,6 +188,11 @@ static void check_log(const char *root)
     pick(3); check(wait_row(9, "Engine", 5000), "rows before the page");
     pick(1); pump(300);
     pick(4); check(wait_row(9, "Services", 3000), "rows sent while the page is open");
+    pump(1100); event(CICFW_MOD_EV_VISIBILITY, 1, 0); event(CICFW_MOD_EV_VISIBILITY, 0, 0); pump(300);
+    log_size(root, "plugin.log", "page in front", &found); check(found, "told that its page is in front");
+    log_size(root, "plugin.log", "page covered", &found); check(found, "told that its page is covered");
+    event(CICFW_MOD_EV_VISIBILITY, 1, 0); pump(300);
+    log_size(root, "plugin.log", "visible 1", &found); check(!found, "no full screen over its BMW page");
     event(CICFW_MOD_EV_FOCUS, 1, 0);
     check(row_is(9, "Engine"), "rows of the list back at once");
     pump(300);
@@ -245,8 +250,10 @@ int main(int argc, char **argv)
     pick(8); check(wait_row(8, "[x] A check mark", 3000), "text mark ticked");
     host.hmi_form = h_form;
     check(row_is(8, "A check mark") && form_rows == 9 && form_mark == CICFW_ROW_CHECK * 2u + 1u, "BMW check mark");
+    check(module->event(self, CICFW_MOD_EV_BACK_POLICY, form_rows, 0) == CICFW_BACK_PROVIDED, "rows with their own Back");
     pick(8); pump(500);
     check(row_is(8, "A check mark") && form_mark == CICFW_ROW_CHECK * 2u, "BMW check mark empty");
+    check(module->event(self, CICFW_MOD_EV_BACK_POLICY, form_rows, 0) == 0, "Back row left to CFW");
     pick(4); check(wait_row(9, "Services: all correct", 5000), "status row after it");
     pick(1); check(wait_int(&pages, 1, 3000) && !strcmp(page_title, "Isolated Demo|Close"), "BMW page");
     event(CICFW_MOD_EV_ACTION, CICFW_HMI_BUTTON, 0); check(wait_int(&closes, 1, 3000), "page button");

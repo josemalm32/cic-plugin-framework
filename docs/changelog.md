@@ -4,6 +4,19 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.12.0 — isolated apps with diagnosis and BMW pages
+
+- An isolated app can ask every ECU to identify itself at once (`cfw_car_identify_all`), open the connection to the car
+  (`cfw_car_ready`) and learn why a request failed: the reason and its text come in the reply.
+- An app with a full screen can also use BMW pages: coming back to such a page no longer raises the full screen over it. The app
+  is told when its page is in front or covered (`CFW_HMI_SHOWN`, `CFW_HMI_HIDDEN`), and a page in front counts as in use for
+  the diagnosis service.
+- `cfw_hmi_own_back`: rows with their own Back or Cancel do not get another one from CFW.
+- `cfw_lock` and `cfw_unlock` for data shared with a job that is still running.
+- Apps that draw their own LVGL screen draw straight into the frame, without a copy.
+- After a slow frame the app host rests as long as the frame took, so the CIC keeps half of the CPU.
+- Framework ABI 7: apps that need any of this ask for `min_framework=7`.
+
 ## 0.11.5 — menu entries on 2009 CICs and iDrive on 2010 CICs
 
 - CFW and its apps appear in the menus of HmiMain builds from B0909 to B1008 (B0909-500-0920E, B1003-500-0947B). Those builds
