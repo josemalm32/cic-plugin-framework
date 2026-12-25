@@ -6,6 +6,8 @@
  *   cfwtool tmpl IN OUT MENU TITLE NAME -> copia IN a OUT sustituyendo @MENU@,
  *                         @TITLE@ y @NAME@ (entradas por plugin; el CIC no trae sed)
  *   cfwtool setid IN OUT N -> copia IN a OUT con N entre <id> y </id> (conector del manifiesto)
+ *   cfwtool connector OUT auto|force FIRST KEEP COUNT DIR... -> lists the connector id of every
+ *       plugin in DIR that is not of CFW and writes to OUT the first of COUNT free ids in a row
  *   cfwtool hmibuild FILE  -> escribe el build de HmiMain, p. ej. B0909-500-0920E
  * C89, sin dependencias fuera de libc.
  */
@@ -13,6 +15,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #ifdef __QNXNTO__
@@ -141,6 +144,119 @@ static int setid(const char *in, const char *out, const char *id)
     return fclose(f) == 0 && ok ? 0 : 1;
 }
 
+/* The id inside <pluginAppConnector>: a manifest may carry others (services). -1 without one. */
+static long connector_id(const char *path)
+{
+    static char buf[16384];
+    FILE *f = fopen(path, "rb");
+    size_t n;
+    char *a, *b, *end;
+    long id;
+    if (!f)
+        return -1;
+    n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    if (!(a = strstr(buf, "<pluginAppConnector>")) || !(b = strstr(a, "</pluginAppConnector>")))
+        return -1;
+    *b = 0;
+    if (!(a = strstr(a, "<id>")))
+        return -1;
+    id = strtol(a + 4, &end, 10);
+    end += strspn(end, " \t\r\n");
+    return end != a + 4 && !strncmp(end, "</id>", 5) && id >= 0 && id < 65536 ? id : -1;
+}
+
+#define MAX_PLUGINS 128
+#define LAST_ID 254
+static struct { char name[64]; long id; } plugin[MAX_PLUGINS];
+static int plugins;
+
+static int own_plugin(const char *name)
+{
+    return !strcmp(name, "CFW") || (name[0] == 'R' && strlen(name) == 3 &&
+           (name[1] == '0' || name[1] == '1') && name[2] >= '0' && name[2] <= '9');
+}
+
+static void scan_plugins(const char *root)
+{
+    char path[512], manifest[1024];
+    struct dirent *entry, *file;
+    DIR *dir = opendir(root), *sub;
+    if (!dir)
+        return;
+    while ((entry = readdir(dir)) != 0) {
+        const char *name = entry->d_name;
+        if (name[0] == '.' || own_plugin(name) || strlen(root) + strlen(name) + 2 > sizeof path)
+            continue;
+        sprintf(path, "%s/%s", root, name);
+        if (!(sub = opendir(path)))
+            continue;
+        while ((file = readdir(sub)) != 0) {
+            size_t n = strlen(file->d_name);
+            long id;
+            int i;
+            if (n <= 9 || file->d_name[0] == '.' || strcmp(file->d_name + n - 9, ".manifest") ||
+                strlen(path) + n + 2 > sizeof manifest)
+                continue;
+            sprintf(manifest, "%s/%s", path, file->d_name);
+            if ((id = connector_id(manifest)) < 0)
+                continue;
+            for (i = 0; i < plugins; ++i) /* the same plugin in flash and in a profile of the HDD */
+                if (plugin[i].id == id && !strncmp(plugin[i].name, name, sizeof plugin[i].name - 1))
+                    break;
+            if (i < plugins || plugins == MAX_PLUGINS)
+                continue;
+            strncpy(plugin[plugins].name, name, sizeof plugin[plugins].name - 1);
+            plugin[plugins++].id = id;
+            printf("PLUGIN_ID %ld %s\n", id, name);
+        }
+        closedir(sub);
+    }
+    closedir(dir);
+}
+
+/* The first plugin with an id in FIRST..FIRST+COUNT-1, or -1. */
+static int id_clash(long first, long count)
+{
+    int i;
+    for (i = 0; i < plugins; ++i)
+        if (plugin[i].id >= first && plugin[i].id < first + count)
+            return i;
+    return -1;
+}
+
+static int connector(int argc, char **argv)
+{
+    int force = !strcmp(argv[3], "force"), i;
+    long first = atol(argv[4]), keep = atol(argv[5]), count = atol(argv[6]), id;
+    FILE *f;
+    for (i = 7; i < argc; ++i)
+        scan_plugins(argv[i]);
+    id = first;
+    if (first > 0 && force) {
+        if ((i = id_clash(first, count)) >= 0)
+            printf("CONNECTOR_CLASH %ld %s (id set by connector.txt)\n", plugin[i].id, plugin[i].name);
+    } else if (first > 0) {
+        if (keep > 0)
+            id = keep;
+        if ((i = id_clash(id, count)) >= 0) {
+            printf("CONNECTOR_IN_USE %ld %s\n", plugin[i].id, plugin[i].name);
+            for (id = first; id + count - 1 <= LAST_ID && id_clash(id, count) >= 0; ++id)
+                ;
+            if (id + count - 1 > LAST_ID) {
+                printf("CONNECTOR_NO_FREE_RANGE\n");
+                id = first;
+            }
+        }
+    }
+    f = fopen(argv[2], "wb");
+    if (!f)
+        return 1;
+    fprintf(f, "%ld\n", id);
+    return fclose(f) == 0 ? 0 : 1;
+}
+
 /* "Bdddd-ddd-ddddX Build " */
 static int is_build(const char *p)
 {
@@ -181,6 +297,8 @@ int main(int argc, char **argv)
 {
     if (argc == 5 && !strcmp(argv[1], "setid"))
         return setid(argv[2], argv[3], argv[4]);
+    if (argc >= 8 && !strcmp(argv[1], "connector"))
+        return connector(argc, argv);
     if (argc == 3 && !strcmp(argv[1], "hmibuild"))
         return hmibuild(argv[2]);
     if (argc == 7 && strcmp(argv[1], "tmpl") == 0) {

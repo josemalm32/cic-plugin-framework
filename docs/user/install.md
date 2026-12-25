@@ -57,10 +57,21 @@ that you removed does not come back by itself. Install it again, or go back to a
 
 ### Menu entries on 2009 CICs
 
-HmiMain builds from B0909 to B1008 only list an app in their menus if its connector id is not 0. The installer reads the build of
-the CIC and gives CFW the id 138 and its app entries 139 to 154. On the other builds the id stays 0 and HmiMain chooses it.
-`CFWINSTALL.TXT` shows both: `HMI_BUILD B0909-500-0920E CONNECTOR 138`. Do not edit the manifests: two apps with the same id
-replace each other.
+HmiMain builds from B0909 to B1008 only list an app in their menus if its connector id is not 0, and two apps with the same id
+replace each other. The installer reads the build of the CIC and the ids of the installed plugins, and gives CFW and its sixteen
+app entries seventeen free ids in a row, from 138 on. On the other builds the id stays 0 and HmiMain chooses it.
+
+`CFWINSTALL.TXT` shows what it found and what it chose:
+
+| Line | Meaning |
+|---|---|
+| `PLUGIN_ID 137 CarPlay` | an installed plugin and its id |
+| `CONNECTOR_IN_USE 140 Other` | that plugin has an id of CFW: CFW moves to other ids |
+| `CONNECTOR_NO_FREE_RANGE` | there are not seventeen free ids in a row; CFW uses 138 |
+| `CONNECTOR_CLASH 137 CarPlay` | the id in `CFW/connector.txt` reaches one of another plugin; CFW uses it as you asked |
+| `HMI_BUILD B0909-500-0920E CONNECTOR 138` | the build of the CIC and the id of CFW |
+
+If you install another plugin after CFW, insert the CFW stick again so that the ids are compared again. Do not edit the manifests.
 
 ## Files on the stick that change what the installer does
 
@@ -69,7 +80,7 @@ replace each other.
 | `CFW/logs_only` (empty) | only export logs to `CFWLOGS/`; nothing is installed and the CIC does not reboot |
 | `CFW/uninstall` (empty) | remove CFW: flash entries, runtime and menu files. Apps, their data and logs are **kept** |
 | `CFW/uninstall` + `CFW/uninstall_apps` | remove CFW and the whole `/mnt/hbdebug/cicfw/` folder, including apps, data and logs |
-| `CFW/connector.txt` with a number | connector id of CFW; the app entries take the sixteen next ones. `0` leaves the choice to HmiMain |
+| `CFW/connector.txt` with a number | connector id of CFW, also if another plugin has it; the app entries take the sixteen next ones. `0` leaves the choice to HmiMain |
 | `cicfw-noautostart` (empty, at the root) | apps with autostart do not start while the stick is inserted |
 
 ## Logs

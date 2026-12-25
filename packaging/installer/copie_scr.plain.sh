@@ -242,9 +242,11 @@ inst "$PAY/pkg.sh" "$DIR/pkg.sh" 755 || { flush; exit 82; }
 prog "50 INSTALANDO PLUGIN CFW / INSTALLING CFW PLUGIN"
 # Connector id of the manifests. HmiMain gives an app with id 0 a free one from B1009 on; the 2009
 # builds up to B1008 load it but leave it out of the menus ("Application had no valid id."). There
-# CFW takes 138 and R00..R15 the next ones: every app needs its own, AA and CarPlay use 124 and 137.
+# CFW takes 138 and R00..R15 the next ones, or the first free ids after 138 when another plugin has one
+# of those: every app needs its own. The ids of an earlier installation stay while they are free.
 # CFW/connector.txt with a number on the stick sets another first id (0 = automatic).
 CONN=0
+CMODE=auto
 BUILD=$("$V" hmibuild "$HMI" 2>/dev/null)
 case "$BUILD" in
  B0909-500-*|B091[0-2]-500-*|B100[1-8]-500-*) CONN=138;;
@@ -252,8 +254,14 @@ esac
 if [ -f "$PAY/connector.txt" ]; then
  CN=; read CN < "$PAY/connector.txt"
  CN=${CN%%[!0-9]*}
- if [ -n "$CN" ]; then CONN=$CN; else echo "CONNECTOR_IGNORED (digits only)"; fi
+ if [ -n "$CN" ]; then CONN=$CN; CMODE=force; else echo "CONNECTOR_IGNORED (digits only)"; fi
 fi
+KEEP=0
+[ -f "$DIR/menu/connector" ] && read KEEP < "$DIR/menu/connector"
+case "$KEEP" in ''|*[!0-9]*) KEEP=0;; esac
+N=1; for R in $SLOTS; do N=$((N + 1)); done
+"$V" connector "$MAN.id" "$CMODE" "$CONN" "$KEEP" "$N" "$PLUG" "$HBUSER"/*/ro/Plugins || { echo CONNECTOR_FAILED; flush; exit 86; }
+CONN=0; read CONN < "$MAN.id"; rm -f "$MAN.id"
 echo "HMI_BUILD ${BUILD:-?} CONNECTOR $CONN"
 "$V" setid "$PAY/CFW.manifest" "$MAN" "$CONN" || { echo CONNECTOR_FAILED; flush; exit 86; }
 src() { case "$1" in manifest) echo "$MAN";; *) echo "$PAY/CFW.$1";; esac; }
