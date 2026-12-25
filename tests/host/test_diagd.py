@@ -66,6 +66,7 @@ class Car:
                     continue
                 if ecu != 0x12: continue                       # nobody there
                 if q[:2] == b'\x2c\x03': a = bytes([0x7f, 0x2c, 0x31])   # no block to clear
+                if q == b'\x2c\x01\xf3\x03\x99\x99\x01\x01': a = bytes([0x7f, 0x2c, 0x31])   # refused define
                 fault, self.fault = self.fault, None
                 if q in (b'\x1a\x80', b'\x22\xf1\x50'): self.idents += 1; self.fault, fault = fault, None
                 if fault == 'lost': continue
@@ -152,6 +153,14 @@ def main():
         own = ask('2C03F303+2C01F30312340101+22F303', repeat=2)
         check(all(x.startswith('rc=0') and '62F303' in x for x in own), 'refused clear of the block tolerated', own)
         check([q for _, q in car.log[before:]] == ['2c03f303', '2c01f30312340101', '22f303'] * 2, 'whole sequence sent', car.log[before:])
+        # A refused define or a lone clear must not claim block ownership.
+        bad = ask('2C01F30399990101+22F303')
+        check(bad == ['rc=1 nrc=31 cached=0 data=7F2C31'], 'refused define returns NRC 31', bad)
+        before_bad = len(car.log)
+        check(ask('22F303') == ['rc=1 nrc=31 cached=0 data=7F2231'] and len(car.log) == before_bad, 'refused define did not claim ownership')
+        ask('2C03F303')
+        before_bad = len(car.log)
+        check(ask('22F303') == ['rc=1 nrc=31 cached=0 data=7F2231'] and len(car.log) == before_bad, 'clear did not claim ownership')
         # Missed replies: the session stays, and a late reply never answers the next read.
         sessions, idents = len(car.sessions), car.idents
         car.delay = 0.01

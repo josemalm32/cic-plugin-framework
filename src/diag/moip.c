@@ -473,7 +473,11 @@ int cicfw_diag_query(CicFwMoip *m, unsigned target, const unsigned char *req, un
                                           cicfw_clock_ms() + 8000u)) return -1;
     if (cicfw_moip_send(m, target, m->tester, req, n, cicfw_clock_ms() + 1000u)) goto fail;
     deadline = cicfw_clock_ms() + response_ms;
-    hard_deadline = deadline + pending_ms;
+    {
+        cicfw_u32 cap = pending_ms > 7500u ? pending_ms : pending_ms * 4u;
+        if (cap > 30000u) cap = 30000u;
+        hard_deadline = deadline + cap;
+    }
     for (guard = 0; guard < 256u; guard++) {
         int r = cicfw_moip_receive(m, reply, deadline);
         if (r == 0) { cicfw_moip_close(m); return 2; }
@@ -481,8 +485,8 @@ int cicfw_diag_query(CicFwMoip *m, unsigned target, const unsigned char *req, un
         if (reply->source != target || reply->target != m->tester) continue;
         if (reply->size == 3 && reply->bytes[0] == 0x7f && reply->bytes[1] == req[0]) {
             if (reply->bytes[2] == 0x78) {
-                cicfw_u32 next = cicfw_clock_ms() + pending_ms;
-                if (left_ms(hard_deadline) <= 0) { cicfw_moip_close(m); return 2; }
+                cicfw_u32 now = cicfw_clock_ms(), next = now + pending_ms;
+                if ((int)(hard_deadline - now) <= 0) { cicfw_moip_close(m); return 2; }
                 deadline = (int)(hard_deadline - next) < 0 ? hard_deadline : next;
                 continue;
             }
@@ -509,7 +513,7 @@ int cicfw_diag_collect(CicFwMoip *m, unsigned target, const unsigned char *req, 
     }
     if (cicfw_moip_send(m, target, m->tester, req, n, cicfw_clock_ms() + 1000u)) goto fail;
     deadline = cicfw_clock_ms() + response_ms;
-    hard_deadline = deadline + 5000u;
+    hard_deadline = deadline + 20000u;
     for (guard = 0; guard < 1024u && count < max; guard++) {
         CicFwDiagFrame f;
         int r = cicfw_moip_receive(m, &f, deadline);
@@ -519,8 +523,8 @@ int cicfw_diag_collect(CicFwMoip *m, unsigned target, const unsigned char *req, 
         if (f.target != m->tester || !f.size) continue;
         if (f.size == 3 && f.bytes[0] == 0x7f && f.bytes[1] == req[0]) {
             if (f.bytes[2] == 0x78) {
-                cicfw_u32 next = cicfw_clock_ms() + 5000u;
-                if (left_ms(hard_deadline) <= 0) break;
+                cicfw_u32 now = cicfw_clock_ms(), next = now + 5000u;
+                if ((int)(hard_deadline - now) <= 0) break;
                 deadline = (int)(hard_deadline - next) < 0 ? hard_deadline : next;
                 continue;
             }

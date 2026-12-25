@@ -35,6 +35,7 @@ static unsigned head, count, dropped;
 static int started, enabled;
 static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t available = PTHREAD_COND_INITIALIZER;
+static clockid_t available_clk = CLOCK_REALTIME;
 
 int cf_log_paths(const char *id, char *directory, unsigned directory_size,
                  char *file, unsigned file_size)
@@ -100,7 +101,7 @@ static void *writer(void *unused)
         }
         pthread_mutex_lock(&queue_lock);
         if (count == 0) { /* apps write to their files by themselves: look now and then */
-            clock_gettime(CLOCK_REALTIME, &until);
+            clock_gettime(available_clk, &until);
             until.tv_sec += LOG_CHECK_S;
             pthread_cond_timedwait(&available, &queue_lock, &until);
         }
@@ -132,6 +133,17 @@ int cf_log_start(void)
     int initial = access(CF_LOG_FLAG, F_OK) == 0;
     pthread_mutex_lock(&queue_lock);
     if (!started && pthread_attr_init(&attributes) == 0) {
+#if !defined(_WIN32) && !defined(__APPLE__)
+        pthread_condattr_t cattr;
+        if (pthread_condattr_init(&cattr) == 0) {
+            if (pthread_condattr_setclock(&cattr, CLOCK_MONOTONIC) == 0) {
+                pthread_cond_destroy(&available);
+                if (pthread_cond_init(&available, &cattr) == 0) available_clk = CLOCK_MONOTONIC;
+                else pthread_cond_init(&available, 0);
+            }
+            pthread_condattr_destroy(&cattr);
+        }
+#endif
         if (pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED) == 0)
             started = pthread_create(&thread, &attributes, writer, NULL) == 0;
         pthread_attr_destroy(&attributes);

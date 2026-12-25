@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 
 #define MAX_CLIENTS 12
 #define MAX_JOBS    MAX_CLIENTS /* a client has one request at a time */
@@ -24,6 +25,7 @@
 #define RELEASE_MS  15000u /* idle time before the MOIP session is given back */
 #define EXIT_MS     60000u
 #define PENDING_MS  5000u
+#define MAX_PENDING_MS 20000u
 /* Pace, counted from the end of the previous request. */
 #define GAP_MS      10u    /* always: leaves room for the CIC's own messages */
 #define BACK_GAP_MS 100u   /* between two in background */
@@ -61,6 +63,9 @@ typedef struct {
 
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t work = PTHREAD_COND_INITIALIZER, done = PTHREAD_COND_INITIALIZER;
+#if !defined(_WIN32) && !defined(__APPLE__)
+static clockid_t work_clk = CLOCK_REALTIME;
+#endif
 static Job jobs[MAX_JOBS];
 static Stored cache[MAX_CACHE];
 static unsigned long next_order, next_client;
@@ -200,7 +205,7 @@ static int exchange(CicFwMoip *m, unsigned target, const unsigned char *req, uns
     a->nrc = 0;
     if (cicfw_moip_send(m, target, m->tester, req, n, cicfw_clock_ms() + 1000u)) goto lost;
     deadline = cicfw_clock_ms() + timeout;
-    hard_deadline = deadline + PENDING_MS;
+    hard_deadline = deadline + MAX_PENDING_MS;
     for (guard = 0; guard < 256u; ++guard) {
         int r = cicfw_moip_receive(m, f, deadline);
         if (!r) break;
@@ -213,8 +218,8 @@ static int exchange(CicFwMoip *m, unsigned target, const unsigned char *req, uns
         if (f->source != target || f->target != m->tester || !f->size) continue;
         if (f->size == 3u && f->bytes[0] == 0x7f && f->bytes[1] == req[0]) {
             if (f->bytes[2] == 0x78) {
-                cicfw_u32 next = cicfw_clock_ms() + PENDING_MS;
-                if ((int)(hard_deadline - cicfw_clock_ms()) <= 0) break;
+                cicfw_u32 now = cicfw_clock_ms(), next = now + PENDING_MS;
+                if ((int)(hard_deadline - now) <= 0) break;
                 deadline = (int)(hard_deadline - next) < 0 ? hard_deadline : next;
                 continue;
             }
@@ -316,13 +321,13 @@ static void run(CicFwMoip *m, const Job *j, Answer *a)
 static void wait_ms(pthread_cond_t *c, unsigned ms)
 {
     struct timespec t;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     struct timeval now;
     gettimeofday(&now, 0);
     t.tv_sec = now.tv_sec + (long)(ms / 1000u);
     t.tv_nsec = now.tv_usec * 1000L + (long)(ms % 1000u) * 1000000L;
 #else
-    clock_gettime(CLOCK_MONOTONIC, &t);
+    clock_gettime(work_clk, &t);
     t.tv_sec += (long)(ms / 1000u);
     t.tv_nsec += (long)(ms % 1000u) * 1000000L;
 #endif
@@ -469,9 +474,7 @@ static int answer(unsigned long id, const unsigned char *key, unsigned size, uns
             pthread_cond_signal(&work);
         }
     if (!j) {
-        memset(out, 0, sizeof *out);
-        out->result = -1;
-        out->nrc = CICFW_DIAGC_NO_SERVICE;
+        failed(out, CICFW_DIAGC_NO_SERVICE, "service busy");
         goto end;
     }
     ++j->waiters;
@@ -558,13 +561,19 @@ int main(int argc, char **argv)
     int one = 1;
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
+#ifndef __APPLE__
     {
         pthread_condattr_t cattr;
-        pthread_condattr_init(&cattr);
-        pthread_condattr_setclock(&cattr, CLOCK_MONOTONIC);
-        pthread_cond_init(&work, &cattr);
-        pthread_condattr_destroy(&cattr);
+        if (pthread_condattr_init(&cattr) == 0) {
+            if (pthread_condattr_setclock(&cattr, CLOCK_MONOTONIC) == 0) {
+                pthread_cond_destroy(&work);
+                if (pthread_cond_init(&work, &cattr) == 0) work_clk = CLOCK_MONOTONIC;
+                else pthread_cond_init(&work, 0);
+            }
+            pthread_condattr_destroy(&cattr);
+        }
     }
+#endif
 #endif
     for (i = 1; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "-p")) moip_port = (unsigned)atoi(argv[i + 1]);

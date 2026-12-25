@@ -602,7 +602,7 @@ static pid_t guard_start(void)
     wait.tv_sec = 3; wait.tv_usec = 0;
     if (pid > 0 && (select(p[0] + 1, &set, 0, 0, &wait) != 1 || read(p[0], &byte, 1) != 1 || byte != 'R')) {
         kill(pid, SIGKILL);
-        waitpid(pid, &status, 0);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
         pid = -1;
     }
     close(p[0]);
@@ -896,7 +896,7 @@ int main(int argc, char **argv)
     /* A failed close leaves the guard to retry once this process is gone. */
     if (guardian > 0 && code != 4) {
         kill(guardian, SIGTERM);
-        waitpid(guardian, &status, 0);
+        while (waitpid(guardian, &status, 0) < 0 && errno == EINTR) {}
     }
     fflush(0);
     _exit(code); /* a job may still be running: no library teardown under it */
