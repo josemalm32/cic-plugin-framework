@@ -465,7 +465,7 @@ int cicfw_diag_query(CicFwMoip *m, unsigned target, const unsigned char *req, un
                      CicFwDiagFrame *reply, unsigned *nrc,
                      unsigned response_ms, unsigned pending_ms)
 {
-    cicfw_u32 deadline;
+    cicfw_u32 deadline, hard_deadline;
     unsigned guard;
     if (nrc) *nrc = 0;
     if (!request_ok(req, n)) return -1;
@@ -473,13 +473,19 @@ int cicfw_diag_query(CicFwMoip *m, unsigned target, const unsigned char *req, un
                                           cicfw_clock_ms() + 8000u)) return -1;
     if (cicfw_moip_send(m, target, m->tester, req, n, cicfw_clock_ms() + 1000u)) goto fail;
     deadline = cicfw_clock_ms() + response_ms;
+    hard_deadline = deadline + pending_ms;
     for (guard = 0; guard < 256u; guard++) {
         int r = cicfw_moip_receive(m, reply, deadline);
         if (r == 0) { cicfw_moip_close(m); return 2; }
         if (r < 0) goto fail;
         if (reply->source != target || reply->target != m->tester) continue;
         if (reply->size == 3 && reply->bytes[0] == 0x7f && reply->bytes[1] == req[0]) {
-            if (reply->bytes[2] == 0x78) { deadline = cicfw_clock_ms() + pending_ms; continue; }
+            if (reply->bytes[2] == 0x78) {
+                cicfw_u32 next = cicfw_clock_ms() + pending_ms;
+                if (left_ms(hard_deadline) <= 0) { cicfw_moip_close(m); return 2; }
+                deadline = (int)(hard_deadline - next) < 0 ? hard_deadline : next;
+                continue;
+            }
             if (nrc) *nrc = reply->bytes[2];
             return 1;
         }
@@ -494,7 +500,7 @@ int cicfw_diag_collect(CicFwMoip *m, unsigned target, const unsigned char *req, 
                        CicFwDiagFrame *frames, unsigned max,
                        unsigned response_ms, unsigned idle_ms)
 {
-    cicfw_u32 deadline;
+    cicfw_u32 deadline, hard_deadline;
     unsigned count = 0, guard;
     if (!m || !frames || !max || !request_ok(req, n)) return -1;
     if (m->sock < 0) {
@@ -503,6 +509,7 @@ int cicfw_diag_collect(CicFwMoip *m, unsigned target, const unsigned char *req, 
     }
     if (cicfw_moip_send(m, target, m->tester, req, n, cicfw_clock_ms() + 1000u)) goto fail;
     deadline = cicfw_clock_ms() + response_ms;
+    hard_deadline = deadline + 5000u;
     for (guard = 0; guard < 1024u && count < max; guard++) {
         CicFwDiagFrame f;
         int r = cicfw_moip_receive(m, &f, deadline);
@@ -511,7 +518,12 @@ int cicfw_diag_collect(CicFwMoip *m, unsigned target, const unsigned char *req, 
         if (r < 0) goto fail;
         if (f.target != m->tester || !f.size) continue;
         if (f.size == 3 && f.bytes[0] == 0x7f && f.bytes[1] == req[0]) {
-            if (f.bytes[2] == 0x78) { deadline = cicfw_clock_ms() + 5000u; continue; }
+            if (f.bytes[2] == 0x78) {
+                cicfw_u32 next = cicfw_clock_ms() + 5000u;
+                if (left_ms(hard_deadline) <= 0) break;
+                deadline = (int)(hard_deadline - next) < 0 ? hard_deadline : next;
+                continue;
+            }
         } else if (f.bytes[0] != (unsigned char)(req[0] + 0x40)) {
             continue;
         }

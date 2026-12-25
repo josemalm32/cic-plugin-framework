@@ -195,11 +195,12 @@ static int exchange(CicFwMoip *m, unsigned target, const unsigned char *req, uns
                     Answer *a, CicFwDiagFrame *f)
 {
     int ident = cf_ident(req, n);
-    cicfw_u32 deadline;
+    cicfw_u32 deadline, hard_deadline;
     unsigned guard;
     a->nrc = 0;
     if (cicfw_moip_send(m, target, m->tester, req, n, cicfw_clock_ms() + 1000u)) goto lost;
     deadline = cicfw_clock_ms() + timeout;
+    hard_deadline = deadline + PENDING_MS;
     for (guard = 0; guard < 256u; ++guard) {
         int r = cicfw_moip_receive(m, f, deadline);
         if (!r) break;
@@ -211,7 +212,12 @@ static int exchange(CicFwMoip *m, unsigned target, const unsigned char *req, uns
         if (r < 0) goto lost;
         if (f->source != target || f->target != m->tester || !f->size) continue;
         if (f->size == 3u && f->bytes[0] == 0x7f && f->bytes[1] == req[0]) {
-            if (f->bytes[2] == 0x78) { deadline = cicfw_clock_ms() + PENDING_MS; continue; }
+            if (f->bytes[2] == 0x78) {
+                cicfw_u32 next = cicfw_clock_ms() + PENDING_MS;
+                if ((int)(hard_deadline - cicfw_clock_ms()) <= 0) break;
+                deadline = (int)(hard_deadline - next) < 0 ? hard_deadline : next;
+                continue;
+            }
             a->nrc = f->bytes[2];
         } else if (!echoes(req, f)) continue;
         heard = 1;
@@ -297,7 +303,7 @@ static void run(CicFwMoip *m, const Job *j, Answer *a)
         if (a->result) break;
         if (defines(req)) owner[target] = 0;
         a->result = exchange(m, target, req, j->key[at], j->timeout, a, &f);
-        if (defines(req) && (a->result == 0 || a->result == 1)) owner[target] = j->client;
+        if (defines(req) && !clears_block(req, j->key[at]) && a->result == 0) owner[target] = j->client;
         if (a->result == 1 && clears_block(req, j->key[at]) && at + 1u + j->key[at] < j->size) continue;
         if (a->result) break;
     }
@@ -310,10 +316,16 @@ static void run(CicFwMoip *m, const Job *j, Answer *a)
 static void wait_ms(pthread_cond_t *c, unsigned ms)
 {
     struct timespec t;
+#ifdef _WIN32
     struct timeval now;
     gettimeofday(&now, 0);
     t.tv_sec = now.tv_sec + (long)(ms / 1000u);
     t.tv_nsec = now.tv_usec * 1000L + (long)(ms % 1000u) * 1000000L;
+#else
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    t.tv_sec += (long)(ms / 1000u);
+    t.tv_nsec += (long)(ms % 1000u) * 1000000L;
+#endif
     if (t.tv_nsec >= 1000000000L) { t.tv_nsec -= 1000000000L; ++t.tv_sec; }
     pthread_cond_timedwait(c, &mx, &t);
 }
@@ -459,6 +471,7 @@ static int answer(unsigned long id, const unsigned char *key, unsigned size, uns
     if (!j) {
         memset(out, 0, sizeof *out);
         out->result = -1;
+        out->nrc = CICFW_DIAGC_NO_SERVICE;
         goto end;
     }
     ++j->waiters;
@@ -545,6 +558,13 @@ int main(int argc, char **argv)
     int one = 1;
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
+    {
+        pthread_condattr_t cattr;
+        pthread_condattr_init(&cattr);
+        pthread_condattr_setclock(&cattr, CLOCK_MONOTONIC);
+        pthread_cond_init(&work, &cattr);
+        pthread_condattr_destroy(&cattr);
+    }
 #endif
     for (i = 1; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "-p")) moip_port = (unsigned)atoi(argv[i + 1]);
