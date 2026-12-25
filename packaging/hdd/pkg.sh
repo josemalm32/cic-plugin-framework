@@ -34,6 +34,9 @@ finish() {
     }
 }
 trap finish 0
+trap 'exit 129' 1
+trap 'exit 130' 2
+trap 'exit 143' 15
 rm -f "$status" || exit 1
 
 # Leftovers of an earlier failed removal: app folders without an active file.
@@ -140,6 +143,10 @@ if [ -f "$root/menu/slots.sh" ]; then
   RESTART=0
   flush() { persist; }
   . "$PAY/slots.sh" || exit 1
+  trap 'if [ "$EFS_RW" = 1 ]; then ro; fi' 0
+  trap 'exit 129' 1
+  trap 'exit 130' 2
+  trap 'exit 143' 15
   sync_slots || exit 1
   # Only new manifests need HmiMain to start again; it follows the rest by itself.
   if [ "$RESTART" = 1 ]; then : > /tmp/cfw_menu_restart || exit 1; fi
