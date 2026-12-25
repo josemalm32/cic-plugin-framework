@@ -67,11 +67,12 @@ app entries seventeen free ids in a row, from 138 on. On the other builds the id
 |---|---|
 | `PLUGIN_ID 137 CarPlay` | an installed plugin and its id |
 | `CONNECTOR_IN_USE 140 Other` | that plugin has an id of CFW: CFW moves to other ids |
-| `CONNECTOR_NO_FREE_RANGE` | there are not seventeen free ids in a row; CFW uses 138 |
+| `CONNECTOR_NO_FREE_RANGE` | there are not seventeen free ids in a row; the installer stops before updating CFW or its menu entries |
 | `CONNECTOR_CLASH 137 CarPlay` | the id in `CFW/connector.txt` reaches one of another plugin; CFW uses it as you asked |
 | `HMI_BUILD B0909-500-0920E CONNECTOR 138` | the build of the CIC and the id of CFW |
 
 If you install another plugin after CFW, insert the CFW stick again so that the ids are compared again. Do not edit the manifests.
+If the installer reports `CONNECTOR_NO_FREE_RANGE`, the existing installation is left unchanged; check the reported IDs before choosing an explicit override.
 
 ## Files on the stick that change what the installer does
 

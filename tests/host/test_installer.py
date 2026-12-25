@@ -58,6 +58,8 @@ class InstallerTests(unittest.TestCase):
         (bin_ / 'mount').write_text('#!/bin/sh\necho "mount $*" >> "%s"\n' % (t / 'mount.log').as_posix())
         (bin_ / 'df').write_text('#!/bin/sh\necho "Filesystem 1K-blocks Used Available Use% Mounted"\n'
                                  'echo "/dev/fs0p3 65024 63973 ${DF_FREE:-1050} 99%% /mnt/EFS_RO"\n')
+        for helper in ('mount', 'df'):
+            (bin_ / helper).chmod(0o755)
         script = (ROOT / 'packaging/installer/copie_scr.plain.sh').read_text(encoding='utf-8')
         script = script.replace('USB=/fs/usb0', 'USB="%s"' % self.usb.as_posix())
         script = script.replace('DIR=/mnt/hbdebug/cicfw', 'DIR="%s"' % self.hdd.as_posix())
@@ -479,15 +481,44 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(first, 141, log)
         self.assertIn('UP_TO_DATE_NO_REBOOT', log)
 
+    def occupy_connector_ranges(self):
+        for i in range(138, 255, 16):
+            self.plugin('P%d' % i, i)
+
     def test_connector_ids_with_a_profile_plugin_and_no_free_range(self):
         self.plugin('Hdd', 154, self.alt)
         first, log = self.install_2009()
         self.assertEqual(first, 155, log)
-        for i in range(138, 255, 16):
-            self.plugin('P%d' % i, i)
-        first, log = self.install_2009()
-        self.assertEqual(first, 138, log)
+        self.occupy_connector_ranges()
+        # Upgrading must leave the previous installation (including its runtime) alone.
+        previous = {p: p.read_bytes() for root in (self.hdd, self.flash.parent, self.alt)
+                    for p in root.rglob('*') if p.is_file()}
+        (self.usb / 'CFW/runtime.so').write_bytes(b'rt2')
+        (self.usb / 'CFW/CFW.so').write_bytes(b'so2')
+        (self.t / 'mount.log').unlink(missing_ok=True)
+        rc, log = self.run_installer()
+        self.assertEqual(rc, 86, log)
         self.assertIn('CONNECTOR_NO_FREE_RANGE', log)
+        self.assertIn('CONNECTOR_FAILED', log)
+        self.assertNotIn('INSTALLED_REBOOTING', log)
+        self.assertFalse((self.t / 'mount.log').exists())
+        for path, contents in previous.items():
+            self.assertEqual(path.read_bytes(), contents, str(path))
+        self.assertEqual(self.ids(self.flash.parent), list(range(155, 172)))
+        self.assertEqual(self.ids(self.alt), list(range(155, 172)))
+
+    def test_no_free_connector_range_on_fresh_install(self):
+        (self.t / 'HmiMain').write_bytes(b'\0B1003-500-0947B Build 51 - Rev')
+        self.occupy_connector_ranges()
+        rc, log = self.run_installer()
+        self.assertEqual(rc, 86, log)
+        self.assertIn('CONNECTOR_NO_FREE_RANGE', log)
+        self.assertIn('CONNECTOR_FAILED', log)
+        self.assertNotIn('INSTALLED_REBOOTING', log)
+        self.assertFalse(self.hdd.exists())
+        self.assertFalse(self.flash.exists())
+        self.assertFalse((self.alt / 'CFW').exists())
+        self.assertFalse((self.t / 'mount.log').exists())
 
     def test_connector_txt_wins_and_newer_builds_only_list(self):
         self.plugin('CarPlay', 137)

@@ -246,7 +246,7 @@ static int connector(int argc, char **argv)
                 ;
             if (id + count - 1 > LAST_ID) {
                 printf("CONNECTOR_NO_FREE_RANGE\n");
-                id = first;
+                return 1; /* Do not install a range known to overlap another plugin. */
             }
         }
     }

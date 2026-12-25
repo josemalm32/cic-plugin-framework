@@ -221,25 +221,7 @@ if [ -f "$PAY/uninstall" ]; then
  exit 0
 fi
 
-# ---- 2a. HDD ----
-prog "20 INSTALANDO RUNTIME / INSTALLING RUNTIME"
-mkdir -p "$DIR" "$DIR/data" "$DIR/logs" || { echo NO_HDD_DIR; flush; exit 82; }
-# pkg.lock de un pkg.sh cortado (reinicio/apagado a mitad): el menu queda "ocupado"
-# para siempre y no ofrece instalar (car 2026-12-13: lock del 10-12). El instalador
-# USB corre al insertar, fuera de Gestionar apps: se considera huerfano.
-if [ -f "$DIR/pkg.lock" ]; then
- ls -l "$DIR/pkg.lock"
- rm -f "$DIR/pkg.lock" && echo "STALE_PKG_LOCK_REMOVED" || echo "STALE_PKG_LOCK_REMOVE_FAILED"
-fi
-inst "$PAY/runtime.so" "$DIR/runtime.so" 644 || { flush; exit 82; }
-inst "$PAY/libcicfw-gfx.so" "$DIR/libcicfw-gfx.so" 644 || { flush; exit 82; }
-inst "$PAY/LVGL-LICENCE.txt" "$DIR/LVGL-LICENCE.txt" 644 || { flush; exit 82; }
-inst "$PAY/cfwdiagd" "$DIR/cfwdiagd" 755 || { flush; exit 82; }
-inst "$PAY/cicfw-app" "$DIR/cicfw-app" 755 || { flush; exit 82; }
-inst "$PAY/pkg.sh" "$DIR/pkg.sh" 755 || { flush; exit 82; }
-
-# ---- 2b. flash ----
-prog "50 INSTALANDO PLUGIN CFW / INSTALLING CFW PLUGIN"
+# ---- 2. Validar los conectores antes de escribir en HDD o flash ----
 # Connector id of the manifests. HmiMain gives an app with id 0 a free one from B1009 on; the 2009
 # builds up to B1008 load it but leave it out of the menus ("Application had no valid id."). There
 # CFW takes 138 and R00..R15 the next ones, or the first free ids after 138 when another plugin has one
@@ -264,6 +246,26 @@ N=1; for R in $SLOTS; do N=$((N + 1)); done
 CONN=0; read CONN < "$MAN.id"; rm -f "$MAN.id"
 echo "HMI_BUILD ${BUILD:-?} CONNECTOR $CONN"
 "$V" setid "$PAY/CFW.manifest" "$MAN" "$CONN" || { echo CONNECTOR_FAILED; flush; exit 86; }
+
+# ---- 2a. HDD ----
+prog "20 INSTALANDO RUNTIME / INSTALLING RUNTIME"
+mkdir -p "$DIR" "$DIR/data" "$DIR/logs" || { echo NO_HDD_DIR; flush; exit 82; }
+# pkg.lock de un pkg.sh cortado (reinicio/apagado a mitad): el menu queda "ocupado"
+# para siempre y no ofrece instalar (car 2026-12-13: lock del 10-12). El instalador
+# USB corre al insertar, fuera de Gestionar apps: se considera huerfano.
+if [ -f "$DIR/pkg.lock" ]; then
+ ls -l "$DIR/pkg.lock"
+ rm -f "$DIR/pkg.lock" && echo "STALE_PKG_LOCK_REMOVED" || echo "STALE_PKG_LOCK_REMOVE_FAILED"
+fi
+inst "$PAY/runtime.so" "$DIR/runtime.so" 644 || { flush; exit 82; }
+inst "$PAY/libcicfw-gfx.so" "$DIR/libcicfw-gfx.so" 644 || { flush; exit 82; }
+inst "$PAY/LVGL-LICENCE.txt" "$DIR/LVGL-LICENCE.txt" 644 || { flush; exit 82; }
+inst "$PAY/cfwdiagd" "$DIR/cfwdiagd" 755 || { flush; exit 82; }
+inst "$PAY/cicfw-app" "$DIR/cicfw-app" 755 || { flush; exit 82; }
+inst "$PAY/pkg.sh" "$DIR/pkg.sh" 755 || { flush; exit 82; }
+
+# ---- 2b. flash ----
+prog "50 INSTALANDO PLUGIN CFW / INSTALLING CFW PLUGIN"
 src() { case "$1" in manifest) echo "$MAN";; *) echo "$PAY/CFW.$1";; esac; }
 PCHG=0
 for S in so xml manifest; do "$V" verify "$TARGET/CFW.$S" "$(src $S)" || PCHG=1; done
