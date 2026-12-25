@@ -4,6 +4,13 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.11.6 — connector ids next to other plugins
+
+- The USB installer reads the connector id of every installed plugin (BMW, Android Auto, CarPlay and any other) and lists them in
+  `CFWINSTALL.TXT` as `PLUGIN_ID`. On HmiMain builds from B0909 to B1008, CFW and its entries take ids that no other plugin has.
+- If a plugin has one of the ids of CFW, CFW moves; the other plugin is never changed. The ids stay the same while they are free.
+- An id set in `CFW/connector.txt` is used as it is; the report says if another plugin has one of them.
+
 ## 0.11.5 — menu entries on 2009 CICs and iDrive on 2010 CICs
 
 - CFW and its apps appear in the menus of HmiMain builds from B0909 to B1008 (B0909-500-0920E, B1003-500-0947B). Those builds

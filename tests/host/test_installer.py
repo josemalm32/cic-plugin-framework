@@ -439,6 +439,70 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('CONNECTOR_IGNORED', log)
         self.assertEqual(self.ids(self.flash.parent), [0] * 17)
 
+    def plugin(self, name, ident, base=None, file=None):
+        folder = (base or self.flash.parent) / name
+        folder.mkdir(parents=True, exist_ok=True)
+        # The service has an id too: only the one of the connector counts.
+        (folder / ((file or name) + '.manifest')).write_bytes(
+            b'<plugin><services><id>150</id></services><pluginAppConnector>\r\n<type>MOST</type>\r\n'
+            b'<id> %d </id></pluginAppConnector></plugin>' % ident)
+
+    def install_2009(self):
+        (self.t / 'HmiMain').write_bytes(b'\0B0909-500-0920E Build 84 - Rev')
+        rc, log = self.run_installer()
+        self.assertEqual(rc, 0, log)
+        flash = self.ids(self.flash.parent)
+        self.assertEqual(flash, self.ids(self.alt))
+        self.assertEqual(flash, list(range(flash[0], flash[0] + 17)))
+        return flash[0], log
+
+    def test_connector_ids_avoid_the_installed_plugins(self):
+        self.plugin('A4AApp', 124)
+        self.plugin('PIM', 5)
+        self.plugin('AAP', 136, file='AAPlugin')
+        self.plugin('AAP', 136, self.alt, 'AAPlugin')
+        self.plugin('CarPlay', 137)
+        first, log = self.install_2009()
+        self.assertEqual(first, 138, log)
+        for line in ('PLUGIN_ID 124 A4AApp', 'PLUGIN_ID 5 PIM', 'PLUGIN_ID 136 AAP', 'PLUGIN_ID 137 CarPlay'):
+            self.assertEqual(log.count(line), 1, log)
+        self.assertNotIn('CONNECTOR_IN_USE', log)
+        # A plugin installed later inside the range moves CFW, never the plugin.
+        self.plugin('Other', 140)
+        first, log = self.install_2009()
+        self.assertEqual(first, 141, log)
+        self.assertIn('CONNECTOR_IN_USE 140 Other', log)
+        self.assertIn(b'<id> 140 </id>', (self.flash.parent / 'Other/Other.manifest').read_bytes())
+        # Its place stays the same afterwards, also when 138 is free again.
+        shutil.rmtree(self.flash.parent / 'Other')
+        first, log = self.install_2009()
+        self.assertEqual(first, 141, log)
+        self.assertIn('UP_TO_DATE_NO_REBOOT', log)
+
+    def test_connector_ids_with_a_profile_plugin_and_no_free_range(self):
+        self.plugin('Hdd', 154, self.alt)
+        first, log = self.install_2009()
+        self.assertEqual(first, 155, log)
+        for i in range(138, 255, 16):
+            self.plugin('P%d' % i, i)
+        first, log = self.install_2009()
+        self.assertEqual(first, 138, log)
+        self.assertIn('CONNECTOR_NO_FREE_RANGE', log)
+
+    def test_connector_txt_wins_and_newer_builds_only_list(self):
+        self.plugin('CarPlay', 137)
+        (self.usb / 'CFW/connector.txt').write_bytes(b'130')
+        first, log = self.install_2009()
+        self.assertEqual(first, 130, log)
+        self.assertIn('CONNECTOR_CLASH 137 CarPlay', log)
+        (self.usb / 'CFW/connector.txt').unlink()
+        self.assertEqual(self.install_2009()[0], 138)
+        (self.t / 'HmiMain').write_bytes(b'\0B1107-501-1123L Build 84 - Rev')
+        rc, log = self.run_installer()
+        self.assertIn('PLUGIN_ID 137 CarPlay', log)
+        self.assertIn('HMI_BUILD B1107-501-1123L CONNECTOR 0', log)
+        self.assertEqual(self.ids(self.flash.parent), [0] * 17)
+
     def test_slots_skipped_when_flash_full(self):
         self.slot_payload()
         usb = self.usb / 'plugins/lvgl-demo'
