@@ -4,6 +4,16 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.13.0 — voice and microphone of the car
+
+- CFW asks the car for its sound connections and gives them back: a plugin says that it needs the voice or the microphone and learns
+  when the car has granted it. Native modules use `host->sound`, isolated apps `cfw_sound_want` and `cfw_sound_have`.
+- Isolated apps play and record with `cfw_sound_play` and `cfw_sound_record`; CFW opens the sound device.
+- One plugin at a time: the one on screen goes first. The microphone is only for the plugin on screen, the voice also works in background.
+  While the car, or another plugin such as Android Auto, uses the connection, CFW waits.
+- Capability `CICFW_HOST_CAP_SOUND`, on the HmiMain builds that have notices. See [sound connections](develop/contracts.md#sound-connections-framework-abi-8).
+- Framework ABI 8: apps that need any of this ask for `min_framework=8`.
+
 ## 0.12.0 — isolated apps with diagnosis and BMW pages
 
 - An isolated app can ask every ECU to identify itself at once (`cfw_car_identify_all`), open the connection to the car

@@ -67,7 +67,40 @@ Implemented in `include/cicfw/module.h` (V1 since framework ABI 2, extended up t
 C symbol `cicfw_module_query` -> `CicFwModuleV1 {abi_major, struct_size, init,
 shutdown, rows, select, event}`. The runtime provides `CicFwHostV1 {refresh,
 enter_fullscreen, leave_fullscreen, set_message, log, parcel_bytes, dir,
-native_app}` as a prefix. It is followed by capabilities, gfx_library, request_leave_fullscreen, data_dir, spawn_logged, hmi_page, hmi_screen, hmi_options, hmi_popup, hmi_notice and hmi_form. Verify struct_size before reading each extension. Details and rules in [plugins](plugins.md), "Types".
+native_app}` as a prefix. It is followed by capabilities, gfx_library, request_leave_fullscreen, data_dir, spawn_logged, hmi_page, hmi_screen, hmi_options, hmi_popup, hmi_notice, hmi_form and sound. Verify struct_size before reading each extension. Details and rules in [plugins](plugins.md), "Types".
+
+### Sound connections (framework ABI 8)
+
+The car routes the navigation voice and the microphone only while its connection master holds a connection, and only HmiMain can
+ask for one, on its HMI thread. `host->sound(ctx, want)` says what the module needs from now on and returns what it has, from any
+thread and without waiting. Check `struct_size` and `CICFW_HOST_CAP_SOUND`.
+
+| Value | Connection | Device the module opens (io-audio) |
+|---|---|---|
+| `CICFW_SOUND_VOICE` | `0x58`, navigation voice to the speakers | FABNavi, playback 0 |
+| `CICFW_SOUND_MIC` | `0x2E`, microphone to speech | FACBMIC, capture 0, voice 1 of 4 |
+| `CICFW_SOUND_NONE` | none: gives back the one it had | |
+
+```c
+while (speaking) {                       /* thread of the module, about every 50 ms */
+    if (host->sound(host->ctx, CICFW_SOUND_VOICE) == CICFW_SOUND_VOICE) write_block();
+    else keep_the_sound_for_later();     /* never write to the device now */
+}
+close_device();
+host->sound(host->ctx, CICFW_SOUND_NONE);
+```
+
+- One connection at a time. The module on screen goes first. The microphone is only for the module on screen; the voice is also served in
+  background, to one module until it no longer needs it.
+- CFW looks every 100 ms, asks once and reads the answer from the connection table of HmiMain. After three refusals it asks again only
+  when the request changes.
+- A connection that is taken away is reported 0.5 s before it goes. One that is no longer needed is kept for 0.2 s.
+- If the car or another plugin already has the connection, CFW waits for it to be free.
+- CFW gives the connection back when the module or the app ends, also when it crashes.
+- The addresses are in `src/runtime/sound_hmi.c` and `src/runtime/hmi_thread.c`, one row for each HmiMain build. The code behind them is
+  compared before use; on any other build the capability is absent.
+
+The music of the car is not one of these connections.
 
 ### Logging (framework ABI 4)
 

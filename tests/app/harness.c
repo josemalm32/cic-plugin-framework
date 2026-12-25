@@ -80,6 +80,19 @@ static int h_form(void *c, const CicFwHmiRowV1 *r, uint32_t n)
     return r[0].kind == CICFW_ROW_BUTTON ? 0 : -1;
 }
 
+/* Grants what is asked for after 300 ms. taken: the car needs it. */
+static volatile uint32_t sound_want, sound_has;
+static volatile int taken;
+static uint32_t h_sound(void *c, uint32_t want)
+{
+    static unsigned since;
+    (void)c;
+    if (want != sound_want) { sound_want = want; sound_has = 0; since = ms(); }
+    if (want && !taken && ms() - since > 300) sound_has = want;
+    if (taken) sound_has = 0;
+    return sound_has == want ? want : 0;
+}
+
 static int spawn_app(const char *id, const char *path, char *const argv[], int in, int out)
 {
     int pid;
@@ -174,6 +187,24 @@ static long log_size(const char *root, const char *name, const char *text, int *
     return n;
 }
 
+static void check_sound(const char *root)
+{
+    int found = 0;
+    logging = 0; pump(500);
+    logging = 1; pump(500);
+    event(CICFW_MOD_EV_ACTION, CICFW_HMI_TOOL2, 0); pump(500);
+    log_size(root, "plugin.log", "sound: not on this CIC", &found); check(found, "no sound without the capability");
+    host.sound = h_sound; host.capabilities |= CICFW_HOST_CAP_SOUND; pump(300);
+    event(CICFW_MOD_EV_ACTION, CICFW_HMI_TOOL2, 0); pump(2500);
+    log_size(root, "plugin.log", "sound 1: result 0, 10 blocks", &found);
+    check(found && !sound_want, "plays once granted and gives it back");
+    event(CICFW_MOD_EV_ACTION, CICFW_HMI_TOOL2, 0); pump(800); taken = 1; pump(400); taken = 0; pump(400);
+    log_size(root, "plugin.log", "sound 1: result -1", &found); check(found && !sound_want, "stops when the car takes it");
+    event(CICFW_MOD_EV_ACTION, CICFW_HMI_TOOL3, 0); pump(2500);
+    log_size(root, "plugin.log", "sound 2: result 0, 10 blocks, peak 1000", &found); check(found, "microphone");
+    host.sound = 0; host.capabilities = 196;
+}
+
 static void check_log(const char *root)
 {
     int found = 0, i;
@@ -259,7 +290,7 @@ int main(int argc, char **argv)
     event(CICFW_MOD_EV_ACTION, CICFW_HMI_BUTTON, 0); check(wait_int(&closes, 1, 3000), "page button");
     event(CICFW_MOD_EV_FOCUS, 1, 0);
     pick(3); check(wait_row(9, argc == 4 ? "Engine: result 0" : "Engine: result", 30000), "job and shared diagnosis");
-    if (argc == 4) check_log(argv[3]);
+    if (argc == 4) { check_sound(argv[3]); check_log(argv[3]); }
 
     pick(0); check(wait_int(&visible, 1, 3000), "full screen");
     pump(1500);

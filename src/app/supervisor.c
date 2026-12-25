@@ -54,6 +54,7 @@ typedef struct {
     int log_sent;
     unsigned features_sent;
     int fixed;                   /* the fixed notice is of this app */
+    unsigned sound, sound_request, sound_sent; /* CICFW_SOUND_* it needs; last answer, ~0 = none yet */
     Item queue[QUEUE];
     unsigned head, count;
     CfAppMsg hmi[HMI_QUEUE];     /* applied in the next turn */
@@ -271,6 +272,11 @@ static void received(State *s, CfAppMsg *m)
             s->host->hmi_notice(s->host->ctx, &n);
         }
         break;
+    case CF_APP_SOUND:
+        s->sound = m->a;
+        s->sound_request = m->b;
+        s->sound_sent = ~0u;
+        break;
     case CF_APP_ENTER: case CF_APP_PAGE: case CF_APP_SCREEN: case CF_APP_OPTIONS: case CF_APP_POPUP:
         if ((m->kind == CF_APP_PAGE || m->kind == CF_APP_SCREEN) && !m->c && !s->list.n)
             s->list = s->rows;
@@ -321,6 +327,11 @@ static void transmit(State *s)
         m.kind = CF_APP_FEATURES; m.a = s->host->capabilities;
         if (put(s, &m)) s->features_sent = m.a;
     }
+    if (s->ready && !s->stop && s->host->sound && (s->sound || s->sound_sent)) {
+        m.kind = CF_APP_SOUND_HAS; m.a = s->host->sound(s->host->ctx, s->sound); m.b = s->sound_request;
+        if (m.a != s->sound_sent && put(s, &m)) s->sound_sent = m.a;
+        m.b = 0;
+    }
     while (s->ready && s->count) {
         const Item *q = &s->queue[s->head];
         m.kind = q->kind; m.a = q->a; m.b = q->b; m.c = q->c;
@@ -350,6 +361,8 @@ static void ended(State *s, Pipes *p, int failed, const char *why)
     s->ready = s->want_full = s->page = s->page_shown = 0;
     s->head = s->count = s->hmi_count = s->rows.n = s->list.n = s->data_new = 0;
     s->retry = 0;
+    s->sound = s->sound_sent = 0;
+    if (!s->stop && s->host->sound) s->host->sound(s->host->ctx, CICFW_SOUND_NONE);
     if (failed) {
         if (now - s->started >= CF_APP_STABLE_MS) s->failures = 0;
         if (wanted && s->failures < CF_APP_RETRIES) {

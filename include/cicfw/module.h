@@ -160,6 +160,19 @@ typedef struct CicFwNoticeV1 {
     uint32_t ms, style;
 } CicFwNoticeV1;
 
+/* CFW 0.13.0. Sound connections: the car routes the navigation voice and the microphone only while it has
+ * granted one, and only HmiMain can ask. host->sound says what the module needs from now on and returns
+ * what it has: the same value, or CICFW_SOUND_NONE while the car has not answered, or has taken it back.
+ * Call it again about every 50 ms while sound is needed. Any thread; never blocks.
+ * The module opens the sound device and may write to it only while it has the connection: stop
+ * writing before asking for something else, and at once when it returns CICFW_SOUND_NONE.
+ * One connection at a time. The module on screen goes first; the microphone is only for it, the voice
+ * is also served in background. CFW gives it back when the module ends. */
+#define CICFW_HOST_CAP_SOUND 512u
+#define CICFW_SOUND_NONE  0u
+#define CICFW_SOUND_VOICE 1u /* navigation voice of the car: 0x58, io-audio FABNavi */
+#define CICFW_SOUND_MIC   2u /* microphone of the car: 0x2E, io-audio FACBMIC */
+
 typedef struct CicFwHostV1 {
     uint32_t abi_major;
     uint32_t struct_size;
@@ -200,6 +213,8 @@ typedef struct CicFwHostV1 {
     int (*hmi_notice)(void *ctx, const CicFwNoticeV1 *notice);
     /* 0.10.0, additive, capability CICFW_HOST_CAP_HMI_FORM. Only from rows(). */
     int (*hmi_form)(void *ctx, const CicFwHmiRowV1 *rows, uint32_t count);
+    /* 0.13.0, additive, capability CICFW_HOST_CAP_SOUND. */
+    uint32_t (*sound)(void *ctx, uint32_t want);
 } CicFwHostV1;
 
 /*

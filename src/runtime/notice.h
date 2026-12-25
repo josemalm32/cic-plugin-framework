@@ -28,8 +28,8 @@ int cf_notice_due(long now);
 /* HMI thread. shown: the controller's word. SHOW fills *out. */
 int cf_notice_step(long now, int shown, CfNotice *out);
 
-/* notice_hmi.c. pu: CHmiProcUnit of the HMI thread, captured by the bootstrap. 0 = usable. */
-int cf_notice_arm(void *pu);
+/* notice_hmi.c. build: from cf_hmi_thread_arm(). 0 = usable. */
+int cf_notice_arm(int build);
 int cf_notice_send(int slot, const CicFwNoticeV1 *notice);
 void cf_notice_poll(long now);
 #endif

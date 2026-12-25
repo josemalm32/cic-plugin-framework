@@ -15,7 +15,9 @@
 #include "runtime/autoguard.h"
 #include "runtime/camguard.h"
 #include "runtime/focus.h"
+#include "runtime/hmi_thread.h"
 #include "runtime/notice.h"
+#include "runtime/sound.h"
 #include "app/supervisor.h"
 
 #include <dlfcn.h>
@@ -41,9 +43,9 @@ int spawnl(int mode, const char *path, const char *arg0, ...);
 #define CF_AUTO_FAIL CF_ROOT "/autostart.fail" /* arranques con autostart sin llegar a estable */
 #define CF_AUTO_MAX       2u      /* tantos seguidos -> autostart desactivado */
 #define CF_AUTO_STABLE_MS 120000u /* 2 min sin reinicio = arranque estable */
-#define CF_FRAMEWORK_ABI 7u /* 4: shared plugin logging and child capture; 5: type=app; 6: shared diagnosis for native apps;
-                              * 7: type=app identifies every ECU and follows its BMW page */
-#define CF_VERSION_TEXT "CFW 0.12.0"
+#define CF_FRAMEWORK_ABI 8u /* 4: shared plugin logging and child capture; 5: type=app; 6: shared diagnosis for native apps;
+                              * 7: type=app identifies every ECU and follows its BMW page; 8: sound connections */
+#define CF_VERSION_TEXT "CFW 0.13.0"
 
 static const char *const kUsbRoots[] = { "/fs/usb0/plugins", "/fs/usb1/plugins" };
 /* Archivo vacío en la raíz del USB: no arrancar módulos native al encender. */
@@ -1025,6 +1027,10 @@ static void requests_poll(void)
         }
     }
     cf_notice_poll(mono_ms());
+    rt_lock();
+    slot = g_full >= 0 && g_focus.vis == 1 ? (unsigned)g_full : CF_MOD_MAX;
+    rt_unlock();
+    cf_sound_poll(mono_ms(), slot < CF_MOD_MAX ? (int)slot : -1);
     if (cf_requests_active()) cf_hmi_post(requests_poll,100u);
 }
 
@@ -1065,6 +1071,7 @@ static CicFwStatus rt_attach(void *context, void *native_app)
         env.hmi_popup = mod_popup;
         env.hmi_notice = cf_notice_send;
         env.hmi_form = mod_form;
+        env.sound = cf_sound_set;
         env.spawn_logged = cf_log_spawn;
         env.parcel_bytes = cf_hmi_parcel_bytes;
         env.native_app = native_app;
@@ -1199,6 +1206,7 @@ static void rt_shutdown(void *context)
 #endif
     cf_requests_stop();
     cf_mod_shutdown_all();
+    cf_sound_shutdown();
     rlog("shutdown", 0);
 }
 
@@ -1209,11 +1217,13 @@ static int32_t rt_dispatch(void *context, uint32_t kind, uint32_t id, const void
     if (kind == CICFW_EV_CAPABILITIES) {
         CfRoute *r = route_of(context);
         /* An older bootstrap has no hmi field and does not set the bit. */
-        int notice = (id & CF_CAP_HMI_THREAD) && cf_notice_arm(r->hmi) == 0;
+        int build = id & CF_CAP_HMI_THREAD ? cf_hmi_thread_arm(r->hmi) : -1;
+        int notice = cf_notice_arm(build) == 0, sound = cf_sound_arm(build) == 0;
         id &= ~CF_CAP_HMI_THREAD;
         if (cf_hmi_has_marks()) id |= CICFW_HOST_CAP_HMI_FORM;
         if (notice)
             id |= CICFW_HOST_CAP_HMI_NOTICE | CICFW_HOST_CAP_HMI_NOTICE_FIXED;
+        if (sound) id |= CICFW_HOST_CAP_SOUND;
         r->caps = id;
     }
     if (active_route != route_of(context)) return 0;

@@ -88,6 +88,11 @@ static int h_form(void *ctx, const CicFwHmiRowV1 *rows, uint32_t count)
     return g_env.hmi_form(slot_of(ctx), rows, count);
 }
 
+static uint32_t h_sound(void *ctx, uint32_t want)
+{
+    return ((CfMod *)ctx)->live ? g_env.sound(slot_of(ctx), want) : CICFW_SOUND_NONE;
+}
+
 static void h_enter(void *ctx)
 {
     if (g_env.enter_fullscreen)
@@ -191,6 +196,7 @@ static int start(CfMod *d, const char *id, const char *dir)
     d->host.hmi_popup = g_env.hmi_popup ? h_popup : 0;
     d->host.hmi_notice = g_env.hmi_notice ? h_notice : 0;
     d->host.hmi_form = g_env.hmi_form ? h_form : 0;
+    d->host.sound = g_env.sound ? h_sound : 0;
     d->host.refresh = h_refresh;
     d->host.enter_fullscreen = h_enter;
     d->host.leave_fullscreen = h_leave;
@@ -343,6 +349,8 @@ static void down(CfMod *d)
         d->m->shutdown(d->self);
     d->live = 0;
     d->self = 0;
+    if (g_env.sound)
+        g_env.sound(slot_of(d), CICFW_SOUND_NONE);
 }
 
 void cf_mod_shutdown(const char *id)

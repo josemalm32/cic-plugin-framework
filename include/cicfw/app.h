@@ -136,7 +136,17 @@ int cfw_hmi_options(const CicFwHmiOptionsV1 *options);
 int cfw_hmi_popup(const CicFwHmiPopupV1 *popup);    /* NULL closes it */
 /* Also in background. ms = CICFW_NOTICE_FIXED keeps the text until "" or the end of the app. */
 int cfw_hmi_notice(const char *text, uint32_t ms, uint32_t style);
-uint32_t cfw_hmi_features(void); /* CICFW_HOST_CAP_HMI_*: what this CIC can show */
+uint32_t cfw_hmi_features(void); /* CICFW_HOST_CAP_*: what this CIC can show and do */
+
+/* CFW 0.13. Voice and microphone of the car; needs CICFW_HOST_CAP_SOUND in cfw_hmi_features().
+ * The app says what it needs, CFW asks the car, and once it is granted a job plays or records.
+ * One at a time: the app on screen goes first. The microphone is only for the app on screen; the voice is
+ * also served in background. The car, or the app on screen, may take it: the job then gets -1. */
+int cfw_sound_want(uint32_t what); /* CICFW_SOUND_*, until changed; NONE stops the sound and gives it back */
+uint32_t cfw_sound_have(void);     /* what the car has granted now, usually within a second or two */
+/* Jobs only: they block. 16 kHz, 16 bits, mono. 0 = done, -1 = not granted, lost or failed. */
+int cfw_sound_play(const int16_t *samples, uint32_t count); /* queues up to 0.4 s; count 0 waits until all has been heard */
+int cfw_sound_record(int16_t *samples, uint32_t count);
 
 #ifdef __cplusplus
 }

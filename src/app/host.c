@@ -3,6 +3,7 @@
  *   cicfw-app <app dir> <id> <name>
  *   cicfw-app --guard <pid> <ready fd>   restores the BMW screen if that process dies */
 #include "app/wire.h"
+#include "app/pcm.h"
 #include "runtime/logfile.h"
 #include "cicfw/app.h"
 #include "cicfw/diagc.h"
@@ -362,6 +363,83 @@ static void finish_jobs(void)
         pthread_mutex_unlock(&job_lock);
         if (done) done(arg);
     }
+}
+
+/* ---- sound ---- */
+
+static pthread_mutex_t sound_lock = PTHREAD_MUTEX_INITIALIZER, pcm_lock = PTHREAD_MUTEX_INITIALIZER;
+static volatile uint32_t sound_want, sound_has;
+static uint32_t sound_request;
+static uint32_t pcm_for; /* CICFW_SOUND_* the open device is for; pcm_lock */
+
+static int may(uint32_t what) { return sound_want == what && sound_has == what && !cfw_job_cancelled(); }
+static int may_play(void) { return may(CICFW_SOUND_VOICE); }
+static int may_record(void) { return may(CICFW_SOUND_MIC); }
+
+/* The device is closed before its connection goes. A job in it leaves within 100 ms. */
+static void sound_close(void)
+{
+    pthread_mutex_lock(&pcm_lock);
+    if (pcm_for && !may(pcm_for)) { cf_pcm_close(); pcm_for = 0; }
+    pthread_mutex_unlock(&pcm_lock);
+}
+
+int cfw_sound_want(uint32_t what)
+{
+    int rc = 0;
+    if (what > CICFW_SOUND_MIC || (what && !(features & CICFW_HOST_CAP_SOUND))) return -1;
+    pthread_mutex_lock(&sound_lock);
+    if (what != sound_want) {
+        sound_has = CICFW_SOUND_NONE;
+        sound_want = what;
+        sound_close();
+        rc = signal_up(CF_APP_SOUND, what, ++sound_request);
+    }
+    pthread_mutex_unlock(&sound_lock);
+    return rc;
+}
+
+uint32_t cfw_sound_have(void) { return sound_has; }
+
+/* App thread. An answer to an earlier request says nothing about this one. */
+static void sound_answer(uint32_t has, uint32_t request)
+{
+    pthread_mutex_lock(&sound_lock);
+    if (request == sound_request && (!has || has == sound_want)) sound_has = has;
+    pthread_mutex_unlock(&sound_lock);
+    if (!has) sound_close();
+}
+
+/* pcm_lock held. */
+static int sound_device(uint32_t what)
+{
+    if (!may(what)) return -1;
+    if (pcm_for == what) return 0;
+    if (cf_pcm_open(what == CICFW_SOUND_MIC)) { cfw_log("cfw: sound device %u unavailable", (unsigned)what); return -1; }
+    pcm_for = what;
+    return 0;
+}
+
+int cfw_sound_play(const int16_t *samples, uint32_t count)
+{
+    int rc;
+    if (!in_job() || (count && !samples)) return -1;
+    pthread_mutex_lock(&pcm_lock);
+    rc = sound_device(CICFW_SOUND_VOICE);
+    if (!rc) rc = count ? cf_pcm_play(samples, count, may_play) : cf_pcm_finish(may_play);
+    pthread_mutex_unlock(&pcm_lock);
+    return rc;
+}
+
+int cfw_sound_record(int16_t *samples, uint32_t count)
+{
+    int rc;
+    if (!in_job() || !samples) return -1;
+    pthread_mutex_lock(&pcm_lock);
+    rc = sound_device(CICFW_SOUND_MIC);
+    if (!rc) rc = cf_pcm_record(samples, count, may_record);
+    pthread_mutex_unlock(&pcm_lock);
+    return rc;
 }
 
 /* ---- car ---- */
@@ -761,6 +839,7 @@ static int handle(CfAppMsg *m)
         if (app.data) app.data(m->a, (const uint8_t *)m->text, m->b < sizeof m->text ? m->b : (unsigned)sizeof m->text);
         break;
     case CF_APP_FEATURES: features = m->a; break;
+    case CF_APP_SOUND_HAS: sound_answer(m->a, m->b); break;
     case CF_APP_LOG:
         pthread_mutex_lock(&log_lock);
         log_to(m->a != 0);
@@ -888,6 +967,7 @@ int main(int argc, char **argv)
     pthread_mutex_lock(&job_lock);
     pthread_cond_broadcast(&job_ready);
     pthread_mutex_unlock(&job_lock);
+    sound_close();
     if (visible) {
         int rc = show(0);
         if (!code) code = rc;

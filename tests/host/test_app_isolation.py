@@ -41,7 +41,7 @@ class IsolationTests(unittest.TestCase):
                         for i, s in enumerate(sorted((LVGL / 'src').rglob('*.c')))]
             jobs.append([*flags, *strict, *paths, '-c', ROOT / 'src/app/host.c', '-o', t / 'host.o'])
             jobs += [[*flags, '-c', ROOT / s, '-o', t / (Path(s).stem + '.o')] for s in
-                     ('src/ui/ui.c', 'src/diag/client.c', 'src/diag/moip.c', 'src/lvgl/contract.c')]
+                     ('tests/app/fake_pcm.c', 'src/ui/ui.c', 'src/diag/client.c', 'src/diag/moip.c', 'src/lvgl/contract.c')]
             jobs.append([*flags, *strict, '-fPIC', '-shared', ROOT / 'tests/app/fake_gfx.c', '-o', t / 'gfx.so'])
             jobs.append([*flags, *strict, '-fPIC', '-shared', ROOT / 'examples/app-demo/app.c', '-o', app / 'app.so'])
             jobs.append([*flags, *strict, '-DCF_APP_HANG_MS=2500u', '-DCF_APP_RETRY_MS=300u', ROOT / 'tests/app/harness.c',
@@ -58,18 +58,24 @@ class IsolationTests(unittest.TestCase):
                             '-o', str(t / 'cicfw-app')], check=True)
             shutil.copyfile(ROOT / 'examples/app-demo/plugin.ini', app / 'plugin.ini')
             log = t / 'gfx.log'
+            sound = t / 'pcm.log'
             subprocess.run([*flags, '-w', str(ROOT / 'src/diag/diagd.c'), str(ROOT / 'src/diag/moip.c'), '-o', str(t / 'cfwdiagd')],
                            check=True)
             car = Car()
             service = subprocess.Popen([str(t / 'cfwdiagd'), '-p', str(car.port), '-l', '10210'])
             try:
                 r = subprocess.run([str(t / 'harness'), str(t / 'cicfw-app'), str(app), str(t / 'logs')],
-                                   env=dict(os.environ, CFW_FAKE_GFX_LOG=str(log)), timeout=110)
+                                   env=dict(os.environ, CFW_FAKE_GFX_LOG=str(log), CFW_FAKE_PCM_LOG=str(sound)), timeout=110)
             finally:
                 service.kill()
                 service.wait()
             self.assertTrue(car.sessions, 'the request reached the car')
             self.assertEqual(r.returncode, 0)
+            # A whole tone, one that the car takes, the microphone.
+            heard = [line.split() for line in sound.read_text().splitlines()]
+            self.assertEqual([h[0] for h in heard], ['voice', 'close', 'voice', 'close', 'mic', 'close'])
+            self.assertEqual((heard[1][1], heard[5][1]), ('16000', '16000'))
+            self.assertLess(int(heard[3][1]), 12000)
             events = [line.split()[0] for line in log.read_text().splitlines()]
             self.assertEqual(events.count('restore'), 1, 'only the process killed on screen needs a restore')
             self.assertEqual(events.count('open'), events.count('close') + 1)

@@ -20,6 +20,7 @@ enum {
     CF_APP_DATA,      /* a id, b size, text bytes */
     CF_APP_LOG,       /* a 1 = write to the log file */
     CF_APP_FEATURES,  /* a CICFW_HOST_CAP_*; the first ones are in argv */
+    CF_APP_SOUND_HAS, /* a CICFW_SOUND_*, b number of the request it answers */
     /* app -> supervisor */
     CF_APP_READY = 32, /* a flags, b data mask */
     CF_APP_BEAT,
@@ -28,6 +29,7 @@ enum {
     CF_APP_ENTER,
     CF_APP_LEAVE,
     CF_APP_NOTICE,    /* a ms, b style, text */
+    CF_APP_SOUND,     /* a CICFW_SOUND_* needed, b number of the request */
     CF_APP_PAGE,      /* from here: a checked, b strings present, c = 1 for NULL, packed text */
     CF_APP_SCREEN,
     CF_APP_OPTIONS,

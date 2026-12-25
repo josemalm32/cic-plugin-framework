@@ -32,6 +32,7 @@ TESTS = {
     "test_moip_diag": ["tests/host/test_moip_diag.c", "src/diag/moip.c"],
     "moipq": ["src/diag/moipq.c", "src/diag/moip.c"],
     "test_notice": ["tests/host/test_notice.c", "src/runtime/notice.c", "src/runtime/cic_hmi.c"],
+    "test_sound": ["tests/host/test_sound.c", "src/runtime/sound.c"],
     "cfwdiagd": ["src/diag/diagd.c", "src/diag/moip.c"],
     "diagc_tool": ["tests/host/diagc_tool.c", "src/diag/client.c", "src/diag/moip.c"],
 }

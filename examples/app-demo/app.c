@@ -46,6 +46,26 @@ static void ask_engine(void *unused)
     car_result = cfw_car_query(0x12, &step, 1, 0, 1500, &reply);
 }
 
+/* what: CICFW_SOUND_*. One second of a tone, or the level of the microphone. */
+static void use_sound(void *what)
+{
+    static int16_t block[1600]; /* 0.1 s */
+    uint32_t kind = (uint32_t)(uintptr_t)what;
+    int i, n, rc = -1, peak = 0;
+    if (cfw_sound_want(kind)) { cfw_log("sound: not on this CIC"); return; }
+    for (i = 0; i < 100 && cfw_sound_have() != kind && !cfw_job_cancelled(); ++i) cfw_sleep_ms(50);
+    for (n = 0; n < 10; ++n) {
+        if (kind == CICFW_SOUND_VOICE)
+            for (i = 0; i < 1600; ++i) block[i] = (int16_t)(6000.0 * sin(i * 6.283185307 * 440.0 / 16000.0));
+        rc = kind == CICFW_SOUND_VOICE ? cfw_sound_play(block, 1600) : cfw_sound_record(block, 1600);
+        if (rc) break;
+        for (i = 0; i < 1600; ++i) if (block[i] > peak) peak = block[i];
+    }
+    if (!rc && kind == CICFW_SOUND_VOICE) rc = cfw_sound_play(0, 0); /* until it has been heard */
+    cfw_sound_want(CICFW_SOUND_NONE);
+    cfw_log("sound %u: result %d, %d blocks, peak %d", (unsigned)kind, rc, n, peak);
+}
+
 /* ---- app thread ---- */
 
 static void engine_answered(void *unused)
@@ -146,7 +166,7 @@ static void select_row(int row)
     if (row == ROW_SCREEN) cfw_hmi_fullscreen(1);
     else if (row == ROW_PAGE) {
         CicFwHmiPageV1 page = {.title = "Isolated Demo", .label = "Page of an isolated app", .button = "Close",
-                                .tooltip = {"Fixed notice"}};
+                                .tooltip = {"Fixed notice", "Play a tone", "Microphone level"}};
         cfw_hmi_page(&page);
     } else if (row == ROW_NOTICE) cfw_hmi_notice("Hello from an isolated app", 4000, 0);
     else if (row == ROW_CAR) cfw_job(ask_engine, engine_answered, 0);
@@ -166,6 +186,8 @@ static void hmi(uint32_t id)
     if (id == CICFW_HMI_BUTTON) cfw_hmi_page(0);
     if (id == CFW_HMI_LIST) cfw_log("list on screen, features %u", (unsigned)cfw_hmi_features());
     if (id == CFW_HMI_SHOWN || id == CFW_HMI_HIDDEN) cfw_log("page %s", id == CFW_HMI_SHOWN ? "in front" : "covered");
+    if (id == CICFW_HMI_TOOL2) cfw_job(use_sound, 0, (void *)(uintptr_t)CICFW_SOUND_VOICE);
+    if (id == CICFW_HMI_TOOL3) cfw_job(use_sound, 0, (void *)(uintptr_t)CICFW_SOUND_MIC);
     if (id == CICFW_HMI_TOOL1) cfw_hmi_notice("Fixed text", CICFW_NOTICE_FIXED, 0);
 }
 
