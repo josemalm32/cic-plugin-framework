@@ -4,6 +4,10 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## Unreleased
+
+- On older HmiMain builds, the USB installer stops before updating the runtime or flash entries if no free connector range is available. The explicit override in `CFW/connector.txt` is unchanged.
+
 ## 0.12.0 — isolated apps with diagnosis and BMW pages
 
 - An isolated app can ask every ECU to identify itself at once (`cfw_car_identify_all`), open the connection to the car
