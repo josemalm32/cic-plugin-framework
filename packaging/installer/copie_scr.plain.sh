@@ -26,6 +26,9 @@ PATH=/bin:/usr/bin:/sbin:/usr/sbin:/opt/bin:/mnt/EFS_RO/opt/bin:/mnt/EFS_RO/bin:
 export PATH
 umask 022
 USB=/fs/usb0
+for U in "$USB" /fs/usb1 /mnt/usb0 /fs/umass0 /mnt/umass0; do
+ [ -d "$U/CFW" ] && { USB="$U"; break; }
+done
 PAY="$USB/CFW"
 LOG="$USB/CFWINSTALL.TXT"
 DIR=/mnt/hbdebug/cicfw
@@ -120,8 +123,20 @@ splash_end() {
  rm -f "$PROG"
  SPLPID=
 }
-# Cualquier salida con error se muestra en pantalla.
-trap 'RC=$?; if [ "$RC" != 0 ]; then prog "ERR ERROR $RC - VER / SEE CFWINSTALL.TXT"; fi; splash_end; flush' EXIT
+# Cualquier salida con error se muestra en pantalla; remonta flash en RO si estaba RW.
+EFS_RW=0
+cleanup() {
+ RC=$?
+ trap '' EXIT HUP INT TERM
+ if [ "$EFS_RW" = 1 ]; then ro || echo "REMOUNT_RO_FAIL"; fi
+ if [ "$RC" != 0 ]; then prog "ERR ERROR $RC - VER / SEE CFWINSTALL.TXT"; fi
+ splash_end
+ flush
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 date 2>/dev/null
 prog "2 INICIANDO / STARTING"
 rm -f "$SPLOWN"
@@ -181,20 +196,25 @@ fi
 if [ -f "$PAY/uninstall" ]; then
  echo "UNINSTALL"
  prog "30 DESINSTALANDO / UNINSTALLING"
+ FLASH_ANY=0
  if [ -d "$TARGET" ]; then
   backup || { echo BACKUP_FAILED_NO_CHANGE; flush; exit 84; }
+  FLASH_ANY=1
+ else
+  for R in $SLOTS; do [ -d "$PLUG/$R" ] && { FLASH_ANY=1; break; }; done
+ fi
+ if [ "$FLASH_ANY" = 1 ]; then
   rw || { echo REMOUNT_RW_FAIL_NO_CHANGE; flush; exit 85; }
-  rm -f "$TARGET"/CFW.* "$TARGET"/.CFW.*.new && "$V" rmdir "$TARGET" && echo "FLASH_REMOVED" || echo "FLASH_REMOVE_FAILED"
-  ro
+  if [ -d "$TARGET" ]; then
+   rm -f "$TARGET"/CFW.* "$TARGET"/.CFW.*.new && "$V" rmdir "$TARGET" && echo "FLASH_REMOVED" || echo "FLASH_REMOVE_FAILED"
+  fi
+  for R in $SLOTS; do
+   [ -d "$PLUG/$R" ] || continue
+   rm -f "$PLUG/$R"/* && "$V" rmdir "$PLUG/$R" && echo "SLOT_REMOVED $R" || echo "SLOT_REMOVE_FAILED $R"
+  done
+  ro || { echo REMOUNT_RO_FAIL; flush; exit 85; }
   CHANGED=1
  fi
- for R in $SLOTS; do
-  [ -d "$PLUG/$R" ] || continue
-  rw || { echo REMOUNT_RW_FAIL; break; }
-  rm -f "$PLUG/$R"/* && "$V" rmdir "$PLUG/$R" && echo "SLOT_REMOVED $R" || echo "SLOT_REMOVE_FAILED $R"
-  ro
-  CHANGED=1
- done
  for ALT in "$HBUSER"/*/ro/Plugins; do
   for R in CFW $SLOTS; do
    [ -d "$ALT/$R" ] || continue
@@ -290,7 +310,7 @@ if [ "$PCHG" = 1 ]; then
   done
  fi
  rm -f "$TARGET"/.CFW.*.new
- ro
+ ro || { echo "REMOUNT_RO_FAIL"; OK=0; }
  if [ "$OK" != 1 ]; then echo "PLUGIN_WRITE_FAILED (ver CFWBACKUP)"; ls -l "$TARGET"; flush; exit 86; fi
  echo PLUGIN_INSTALLED; CHANGED=1
 else

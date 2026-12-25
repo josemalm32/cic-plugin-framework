@@ -9,8 +9,9 @@ inst() {
  echo "INSTALLED $2"; CHANGED=1
 }
 
-rw() { mount -uw "$EFS" || mount -u -w /dev/fs0p3 "$EFS"; }
-ro() { flush; mount -ur "$EFS" || mount -u -r /dev/fs0p3 "$EFS" || return 1; flush; }
+EFS_RW=0
+rw() { mount -uw "$EFS" || mount -u -w /dev/fs0p3 "$EFS" || return 1; EFS_RW=1; }
+ro() { flush; mount -ur "$EFS" || mount -u -r /dev/fs0p3 "$EFS" || return 1; EFS_RW=0; flush; return 0; }
 
 # efs_free: FREE = KiB libres en la flash (vacío si df no se puede leer).
 efs_free() {

@@ -72,6 +72,9 @@ static int cf_send_all(CfSock s, const unsigned char *b, unsigned n)
 {
     while (n) {
         int r = (int)send(s, (const char *)b, n, 0);
+#ifndef _WIN32
+        if (r < 0 && errno == EINTR) continue;
+#endif
         if (r <= 0) return -1;
         b += r;
         n -= (unsigned)r;
@@ -93,6 +96,9 @@ static int cf_recv_frame(CfSock s, unsigned char *b, unsigned cap, unsigned limi
             continue;
         }
         r = (int)recv(s, (char *)b + have, want - have, 0);
+#ifndef _WIN32
+        if (r < 0 && errno == EINTR) continue;
+#endif
         if (r <= 0) return -1;
         have += (unsigned)r;
         if (have == 2u && want == 2u) {

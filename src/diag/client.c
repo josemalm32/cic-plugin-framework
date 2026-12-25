@@ -97,22 +97,36 @@ static int ask(CicFwDiagClient *c, unsigned target, const CicFwDiagStep *steps, 
                unsigned max_age_ms, unsigned timeout_ms, CicFwDiagReply *out)
 {
     unsigned char b[CF_WIRE_REP_MAX > CF_WIRE_REQ_MAX ? CF_WIRE_REP_MAX : CF_WIRE_REQ_MAX];
-    int n = build(b, target, steps, count, max_age_ms, timeout_ms, c->background != 0), fresh = c->sock < 0;
+    int req_len = build(b, target, steps, count, max_age_ms, timeout_ms, c->background != 0), attempt;
     memset(out, 0, sizeof *out);
-    if (n < 0) return -1;
-    if (fresh && connect_service(c)) return -1;
-    if (cf_send_all((CfSock)c->sock, b, (unsigned)n)) goto lost;
-    n = cf_recv_frame((CfSock)c->sock, b, sizeof b, c->limit_ms ? c->limit_ms : REPLY_LIMIT_MS, c->cancel);
-    if (n < (int)CF_WIRE_REP_HEAD || b[2] != 'C' || b[3] != 'R' || b[4] != 1) goto lost;
-    out->nrc = b[6];
-    out->cached = b[7];
-    out->age_ms = cf_get32(b + 8);
-    out->size = (unsigned)n - CF_WIRE_REP_HEAD;
-    memcpy(out->bytes, b + CF_WIRE_REP_HEAD, out->size);
-    return b[5] == 0xffu ? -1 : (int)b[5];
-lost:
-    cicfw_diagc_close(c);
-    return -1; /* the next call connects again */
+    if (req_len < 0) return -1;
+    for (attempt = 0; attempt < 2; ++attempt) {
+        int fresh = c->sock < 0, n;
+        if (fresh && connect_service(c)) return -1;
+        if (cf_send_all((CfSock)c->sock, b, (unsigned)req_len)) {
+            cicfw_diagc_close(c);
+            if (!fresh && !cancelled(c)) continue;
+            return -1;
+        }
+        n = cf_recv_frame((CfSock)c->sock, b, sizeof b, c->limit_ms ? c->limit_ms : REPLY_LIMIT_MS, c->cancel);
+        if (n < (int)CF_WIRE_REP_HEAD || b[2] != 'C' || b[3] != 'R' || b[4] != 1) {
+            cicfw_diagc_close(c);
+            /* Retry once only on a dropped stale connection (n < 0), never after a full timeout (n == 0)
+             * or a malformed reply frame (n > 0). */
+            if (n < 0 && !fresh && !cancelled(c)) {
+                req_len = build(b, target, steps, count, max_age_ms, timeout_ms, c->background != 0);
+                if (req_len >= 0) continue;
+            }
+            return -1;
+        }
+        out->nrc = b[6];
+        out->cached = b[7];
+        out->age_ms = cf_get32(b + 8);
+        out->size = (unsigned)n - CF_WIRE_REP_HEAD;
+        memcpy(out->bytes, b + CF_WIRE_REP_HEAD, out->size);
+        return b[5] == 0xffu ? -1 : (int)b[5];
+    }
+    return -1;
 }
 
 int cicfw_diagc_query(CicFwDiagClient *c, unsigned target, const CicFwDiagStep *steps, unsigned count,
@@ -131,16 +145,31 @@ int cicfw_diagc_identify_all(CicFwDiagClient *c, unsigned target, const unsigned
     CicFwDiagStep step;
     unsigned char *b;
     unsigned at = CF_WIRE_REP_HEAD, i, count = 0;
-    int n, rc = -1;
+    int req_len, n = -1, rc = -1, attempt;
     if (!req || !cf_ident(req, size) || !(b = (unsigned char *)malloc(CF_WIRE_ALL_MAX))) return -1;
     step.bytes = req;
     step.size = size;
-    n = build(b, target, &step, 1, idle_ms, response_ms, c->background != 0);
-    if (n < 0 || (c->sock < 0 && connect_service(c))) goto end;
-    b[3] = 'A';
-    if (cf_send_all((CfSock)c->sock, b, (unsigned)n)) goto lost;
-    n = cf_recv_frame((CfSock)c->sock, b, CF_WIRE_ALL_MAX, c->limit_ms ? c->limit_ms : REPLY_LIMIT_MS, c->cancel);
-    if (n < (int)CF_WIRE_REP_HEAD || b[2] != 'C' || b[3] != 'A' || b[4] != 1) goto lost;
+    req_len = build(b, target, &step, 1, idle_ms, response_ms, c->background != 0);
+    if (req_len < 0) goto end;
+    for (attempt = 0; attempt < 2; ++attempt) {
+        int fresh = c->sock < 0;
+        if (fresh && connect_service(c)) goto end;
+        b[3] = 'A';
+        if (cf_send_all((CfSock)c->sock, b, (unsigned)req_len)) {
+            cicfw_diagc_close(c);
+            if (!fresh && !cancelled(c)) continue;
+            goto end;
+        }
+        n = cf_recv_frame((CfSock)c->sock, b, CF_WIRE_ALL_MAX, c->limit_ms ? c->limit_ms : REPLY_LIMIT_MS, c->cancel);
+        if (n >= (int)CF_WIRE_REP_HEAD && b[2] == 'C' && b[3] == 'A' && b[4] == 1) break;
+        cicfw_diagc_close(c);
+        if (n < 0 && !fresh && !cancelled(c)) {
+            req_len = build(b, target, &step, 1, idle_ms, response_ms, c->background != 0);
+            if (req_len >= 0) continue;
+        }
+        goto end;
+    }
+    if (attempt == 2) goto end;
     if (b[5]) goto end;
     for (i = 0; i < b[6] && count < max; ++i, ++count) {
         if (at + 2u > (unsigned)n || b[at + 1] > CICFW_DIAGC_ALL_BYTES || at + 2u + b[at + 1] > (unsigned)n) goto lost;

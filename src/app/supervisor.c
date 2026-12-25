@@ -619,7 +619,8 @@ static int32_t m_event(void *self, uint32_t kind, uint32_t id, const void *parce
             if (v) s->language = v;
         }
         if (g_desc[s->slot].data_mask & (1u << (id - 230u))) {
-            memcpy(s->data[id - 230u].bytes, b, sizeof b);
+            memset(s->data[id - 230u].bytes, 0, sizeof s->data[id - 230u].bytes);
+            memcpy(s->data[id - 230u].bytes, b, (size_t)n);
             s->data[id - 230u].size = (unsigned)n;
             s->data_new |= 1u << (id - 230u);
             used = 1;

@@ -58,6 +58,8 @@ class InstallerTests(unittest.TestCase):
         (bin_ / 'mount').write_text('#!/bin/sh\necho "mount $*" >> "%s"\n' % (t / 'mount.log').as_posix())
         (bin_ / 'df').write_text('#!/bin/sh\necho "Filesystem 1K-blocks Used Available Use% Mounted"\n'
                                  'echo "/dev/fs0p3 65024 63973 ${DF_FREE:-1050} 99%% /mnt/EFS_RO"\n')
+        (bin_ / 'mount').chmod(0o755)
+        (bin_ / 'df').chmod(0o755)
         script = (ROOT / 'packaging/installer/copie_scr.plain.sh').read_text(encoding='utf-8')
         script = script.replace('USB=/fs/usb0', 'USB="%s"' % self.usb.as_posix())
         script = script.replace('DIR=/mnt/hbdebug/cicfw', 'DIR="%s"' % self.hdd.as_posix())
@@ -679,6 +681,37 @@ class InstallerTests(unittest.TestCase):
         rc, _ = subprocess.run([BASH, str(self.script)], capture_output=True).returncode, None
         self.assertEqual(rc, 0)
         self.assertFalse((self.usb / 'CFWINSTALL.TXT').exists())
+
+    def test_uninstall_remounts_flash_once(self):
+        rc, log = self.run_installer()
+        self.assertEqual(rc, 0, log)
+        mlog = self.t / 'mount.log'
+        mlog.unlink()
+        (self.usb / 'CFW/uninstall').write_text('')
+        rc, log = self.run_installer()
+        self.assertEqual(rc, 0, log)
+        lines = mlog.read_text().splitlines()
+        self.assertEqual(sum(1 for l in lines if 'mount -uw ' in l), 1, lines)
+        self.assertEqual(sum(1 for l in lines if 'mount -ur ' in l), 1, lines)
+
+    def test_signal_while_flash_rw_remounts_ro(self):
+        text = self.script.read_text(encoding='utf-8')
+        text = text.replace('mkdir -p "$TARGET" || OK=0', 'kill -TERM $$; sleep 1; mkdir -p "$TARGET" || OK=0')
+        self.script.write_text(text, newline='\n')
+        rc, log = self.run_installer()
+        self.assertNotEqual(rc, 0, log)
+        lines = (self.t / 'mount.log').read_text().splitlines()
+        self.assertTrue(any('mount -uw ' in l for l in lines), lines)
+        self.assertTrue(any('mount -ur ' in l for l in lines), lines)
+
+    def test_fallback_usb_mount_discovery(self):
+        text = self.script.read_text(encoding='utf-8')
+        text = text.replace('USB="%s"' % self.usb.as_posix(), 'USB="%s/missing"' % self.t.as_posix(), 1)
+        text = text.replace('/fs/usb1', '"%s"' % self.usb.as_posix(), 1)
+        self.script.write_text(text, newline='\n')
+        rc, log = self.run_installer()
+        self.assertEqual(rc, 0, log)
+        self.assertIn('PLUGIN_INSTALLED', log)
 
 
 if __name__ == '__main__':
