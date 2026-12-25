@@ -73,6 +73,8 @@ def validate_project(root, project):
         raise ValueError('plugin.ini needs [plugin]')
     p = ini['plugin']
     isolated = p.get('type') == 'app'
+    oldest = 5 if isolated else 3
+    newest = json.loads((root / 'sdk.json').read_text(encoding='utf-8'))['framework_abi']
     if not re.fullmatch(r'[a-z][a-z0-9-]{0,30}', p.get('id', '')) or not (
             isolated or p.get('type') == 'native' and p.get('lib') == 'module.so'):
         raise ValueError('Invalid plugin manifest (id, and type=app or type=native with lib=module.so)')
@@ -80,18 +82,21 @@ def validate_project(root, project):
     if ((project/'plugin.ini').stat().st_size>2048 or not name or len(name.encode('utf-8'))>31
         or any(ord(c)<32 or c in ';#' for c in name)
         or not re.fullmatch(r'[A-Za-z0-9._-]{1,15}',p.get('version',''))
-        or p.get('min_framework') not in (('5','6','7','8') if isolated else ('3','4','5','6','7','8')) or p.get('autostart','0') not in ('0','1')
+        or p.get('min_framework') not in {str(n) for n in range(oldest, newest + 1)} or p.get('autostart','0') not in ('0','1')
         or p.get('menu','Multimedia') not in MENUS):
-        raise ValueError('Invalid plugin metadata: name 1..31 UTF-8 bytes, version 1..15 safe characters, min_framework=5 to 8 (type=app) or 3 to 8, autostart=0/1, menu=' + '/'.join(sorted(MENUS)))
+        raise ValueError('Invalid plugin metadata: name 1..31 UTF-8 bytes, version 1..15 safe characters, min_framework=%d to %d, autostart=0/1, menu=%s' % (oldest, newest, '/'.join(sorted(MENUS))))
     for name in ('app.c',) if isolated else ('app.c', 'app.h', 'adapter.c', 'renderer.c', 'recovery.c', 'transport.h'):
         if not (project / name).is_file() or (project / name).is_symlink():
             raise ValueError('Missing/unsafe project file: ' + name)
     return p['id']
 
-def is_app(project):
+def plugin_value(project, key):
     ini = configparser.ConfigParser(interpolation=None)
     ini.read(project / 'plugin.ini', encoding='utf-8')
-    return ini.get('plugin', 'type', fallback='') == 'app'
+    return ini.get('plugin', key, fallback='')
+
+def is_app(project):
+    return plugin_value(project, 'type') == 'app'
 
 def source_hashes(project):
     return {p.relative_to(project).as_posix(): sha(p) for p in sorted(project.rglob('*')) if p.is_file() and not set(p.relative_to(project).parts) & {'build','preview','dist','.git','__pycache__'} }
@@ -166,11 +171,17 @@ def app_symbols(path):
                 if tag == 1: needed.append(text(sections[s[6]][4] + value))
     return exported, undefined, needed, any(s[1] == 5 for s in sections)
 
-def check_app(root, library):
-    allowed = set((root / 'lib/app/symbols.txt').read_text(encoding='ascii').split())
+def check_app(root, library, minimum):
+    """minimum: min_framework of plugin.ini. symbols.txt: function and the framework ABI that brought it."""
+    allowed = {name: int(abi) for name, abi in
+               (line.split() for line in (root / 'lib/app/symbols.txt').read_text(encoding='ascii').splitlines())}
     exported, undefined, needed, sysv = app_symbols(library)
-    if undefined - allowed:
-        raise ValueError('Not available to isolated apps: ' + ', '.join(sorted(undefined - allowed)) + ' (see docs/apps.md)')
+    if undefined - set(allowed):
+        raise ValueError('Not available to isolated apps: ' + ', '.join(sorted(undefined - set(allowed))) + ' (see docs/apps.md)')
+    newer = sorted(n for n in undefined if allowed[n] > minimum)
+    if newer:
+        raise ValueError('plugin.ini says min_framework=%d, but the app needs %d: %s' % (
+            minimum, max(allowed[n] for n in newer), ', '.join('%s (%d)' % (n, allowed[n]) for n in newer)))
     if exported != {'cfw_app_query'} or needed or not sysv:
         raise ValueError('app.so must export only cfw_app_query and need no library: exports=%s needs=%s'
                          % (sorted(exported), needed))
@@ -192,7 +203,7 @@ def build_app(root, project):
     script.unlink()
     if source_hashes(project) != inputs:
         raise ValueError('Sources changed during compilation; rebuild without editing the project')
-    check_app(root, out / 'app.so')
+    check_app(root, out / 'app.so', int(plugin_value(project, 'min_framework')))
     write_json(out / 'provenance.json', {'sdk_sha256': sha(root / 'sdk.json'), 'sources': inputs,
                                          'binaries': {'app.so': sha(out / 'app.so')}})
     print('Built', out)
@@ -325,7 +336,7 @@ def package(root, project):
     if set(proof.get('binaries',{}))!=expected: raise ValueError('Invalid build provenance; rebuild')
     for name in expected:
         if sha(out/name)!=proof['binaries'][name]: raise ValueError('Altered binary; rebuild: '+name)
-        check_app(root,out/name) if isolated else elf_check(out/name,name)
+        check_app(root,out/name,int(plugin_value(project,'min_framework'))) if isolated else elf_check(out/name,name)
     if not isolated: verify_contract(root,out/'renderer')
     dest=project/'dist'; dest.mkdir(exist_ok=True)
     receipt={'id':ident,'sdk_sha256':proof['sdk_sha256'],'files':{**proof['binaries'],'plugin.ini':sha(project/'plugin.ini')},'validation':'host/build only; no vehicle validation'}

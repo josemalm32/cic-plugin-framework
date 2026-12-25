@@ -18,7 +18,7 @@ class AgentSdkTests(unittest.TestCase):
         for name in ('app.c','app.h','adapter.c','renderer.c','recovery.c','transport.h'):
             (path / 'templates/graphical' / name).write_text('/* @PLUGIN_ID@ */')
         files = {p.relative_to(path).as_posix(): self.sdk.sha(p) for p in path.rglob('*') if p.is_file()}
-        (path / 'sdk.json').write_text(json.dumps({'files': files}))
+        (path / 'sdk.json').write_text(json.dumps({'framework_abi': 8, 'files': files}))
 
     def test_inventory_exact_and_lock(self):
         with tempfile.TemporaryDirectory() as td:
@@ -72,7 +72,7 @@ class IsolatedAppTests(unittest.TestCase):
         for name in ('app.c', 'plugin.ini'):
             (folder / name).write_bytes((ROOT / 'sdk/templates/app' / name).read_bytes())
         files = {p.relative_to(path).as_posix(): self.sdk.sha(p) for p in path.rglob('*') if p.is_file()}
-        (path / 'sdk.json').write_text(json.dumps({'files': files}))
+        (path / 'sdk.json').write_text(json.dumps({'framework_abi': 8, 'files': files}))
 
     def test_new_project_and_metadata(self):
         with tempfile.TemporaryDirectory() as td:
@@ -82,23 +82,28 @@ class IsolatedAppTests(unittest.TestCase):
             self.assertTrue(self.sdk.is_app(project))
             self.assertNotIn('@PLUGIN', (project / 'app.c').read_text() + (project / 'plugin.ini').read_text())
             ini = (project / 'plugin.ini').read_text()
-            (project / 'plugin.ini').write_text(ini.replace('min_framework=5', 'min_framework=4'))
-            with self.assertRaisesRegex(ValueError, 'metadata'): self.sdk.validate_project(kit, project)
+            (project / 'plugin.ini').write_text(ini.replace('min_framework=5', 'min_framework=8'))
+            self.assertEqual(self.sdk.validate_project(kit, project), 'demo')
+            for bad in ('4', '9', '08', ''):
+                (project / 'plugin.ini').write_text(ini.replace('min_framework=5', 'min_framework=' + bad))
+                with self.assertRaisesRegex(ValueError, 'min_framework=5 to 8'): self.sdk.validate_project(kit, project)
 
     def test_library_checked_against_the_services(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td); (root / 'lib/app').mkdir(parents=True)
-            (root / 'lib/app/symbols.txt').write_text('cfw_log\nmemcpy\n')
+            (root / 'lib/app/symbols.txt').write_text('cfw_log 5\nmemcpy 5\ncfw_lock 7\ncfw_sound_want 8\n')
             for exported, undefined, needed, sysv, error in (
                     ({'cfw_app_query'}, {'cfw_log'}, [], True, None),
+                    ({'cfw_app_query'}, {'cfw_log', 'cfw_lock'}, [], True, None),
+                    ({'cfw_app_query'}, {'cfw_lock', 'cfw_sound_want'}, [], True, r'min_framework=7, but the app needs 8: cfw_sound_want \(8\)$'),
                     ({'cfw_app_query'}, {'cfw_log', 'fork'}, [], True, 'fork'),
                     ({'cfw_app_query', 'other'}, set(), [], True, 'export only'),
                     ({'cfw_app_query'}, set(), ['libc.so.6'], True, 'need no library'),
                     ({'cfw_app_query'}, set(), [], False, 'app.so')):
                 self.sdk.app_symbols = lambda _: (exported, undefined, needed, sysv)
-                if error is None: self.sdk.check_app(root, root / 'app.so')
+                if error is None: self.sdk.check_app(root, root / 'app.so', 7)
                 else:
-                    with self.assertRaisesRegex(ValueError, error): self.sdk.check_app(root, root / 'app.so')
+                    with self.assertRaisesRegex(ValueError, error): self.sdk.check_app(root, root / 'app.so', 7)
 
 
 class AgentSdkValidationTests(unittest.TestCase):

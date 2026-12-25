@@ -1,0 +1,34 @@
+# Framework ABI (CF_FRAMEWORK_ABI) in which each function of include/cicfw/app.h appeared.
+# The build fails if one is missing. A published line never changes.
+cfw_app_id 5
+cfw_car_query 5
+cfw_exit 5
+cfw_file_append 5
+cfw_file_read 5
+cfw_file_remove 5
+cfw_file_size 5
+cfw_file_write 5
+cfw_hmi_features 5
+cfw_hmi_form 5
+cfw_hmi_fullscreen 5
+cfw_hmi_notice 5
+cfw_hmi_options 5
+cfw_hmi_page 5
+cfw_hmi_popup 5
+cfw_hmi_rows 5
+cfw_hmi_screen 5
+cfw_job 5
+cfw_job_cancelled 5
+cfw_log 5
+cfw_sleep_ms 5
+cfw_time_ms 5
+cfw_unix_time 5
+cfw_car_identify_all 7
+cfw_car_ready 7
+cfw_hmi_own_back 7
+cfw_lock 7
+cfw_unlock 7
+cfw_sound_have 8
+cfw_sound_play 8
+cfw_sound_record 8
+cfw_sound_want 8

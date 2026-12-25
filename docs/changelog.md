@@ -13,6 +13,7 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
   While the car, or another plugin such as Android Auto, uses the connection, CFW waits.
 - Capability `CICFW_HOST_CAP_SOUND`, on the HmiMain builds that have notices. See [sound connections](develop/contracts.md#sound-connections-framework-abi-8).
 - Framework ABI 8: apps that need any of this ask for `min_framework=8`.
+- SDK: `build` and `package` stop when an isolated app calls functions newer than its `min_framework`, and name them.
 
 ## 0.12.0 — isolated apps with diagnosis and BMW pages
 

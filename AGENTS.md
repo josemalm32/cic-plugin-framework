@@ -12,6 +12,8 @@
 - Do not deploy to the vehicle as part of a build. Emit reviewable packages and receipts.
 - Every user-visible change updates in the same commit: `docs/changelog.md`, the contracts if a signature
   changes and the relevant guide (`docs/develop/moip-api.md` for `diag.h`). Documentation index: `docs/README.md`.
+- A new function in `app.h` needs its line in `tools/app_abi.txt` with the new `CF_FRAMEWORK_ABI`; published functions are never
+  changed or removed.
 - Documentation describes behaviour and usage. Keep test logs and validation notes out of the docs.
 - Keep `reserved.h` and `CFW.xml` in sync (build.py verifies it).
 

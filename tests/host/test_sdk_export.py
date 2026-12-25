@@ -13,7 +13,7 @@ class ExportTests(unittest.TestCase):
         import export_sdk
         with tempfile.TemporaryDirectory() as t:
             sdk=Path(t);(sdk/'AGENTS.md').write_bytes(b'instructions')
-            export_sdk.write_manifest(sdk,'0.8','revision',False)
+            export_sdk.write_manifest(sdk,'0.8','revision',False,8)
             self.assertEqual(export_sdk.verify(sdk)['framework_version'],'0.8')
             (sdk/'AGENTS.md').write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError,'hash'):
@@ -23,7 +23,7 @@ class ExportTests(unittest.TestCase):
         import export_sdk
         with tempfile.TemporaryDirectory() as t:
             sdk=Path(t);(sdk/'AGENTS.md').write_bytes(b'instructions')
-            export_sdk.write_manifest(sdk,'0.8','revision',False)
+            export_sdk.write_manifest(sdk,'0.8','revision',False,8)
             (sdk/'extra.py').write_bytes(b'print(1)')
             with self.assertRaisesRegex(ValueError,'inventory'):
                 export_sdk.verify(sdk)

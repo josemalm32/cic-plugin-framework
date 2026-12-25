@@ -28,8 +28,11 @@ python SDK/cfw.py package --project PROJECT
 The project is `app.c`, `plugin.ini` and, if needed, more `.c` and `.h` files. Files in `assets/` are installed with the app.
 `preview` and `--target host` are for the graphical template only.
 
-`plugin.ini` uses `type=app` and `min_framework=5`, `7` if the app needs what CFW 0.12 added, or `8` for the sound of CFW 0.13. There is no `lib` or `exec` key. `autostart=1` starts the app when the
-CIC starts.
+`plugin.ini` uses `type=app`. There is no `lib` or `exec` key. `autostart=1` starts the app when the CIC starts.
+
+`min_framework` is the oldest CFW that can run the app: `5`, `7` if it needs what CFW 0.12 added, or `8` for the sound of CFW 0.13.
+`build` compares it with the functions that the app calls and names those that need a higher one. Flags, events and other constants
+are not compared: the comments in `app.h` say which CFW brought each one.
 
 ## Structure
 
@@ -73,7 +76,7 @@ if they have changed since.
 | Other | `cfw_log`, `cfw_time_ms`, `cfw_unix_time`, `cfw_sleep_ms`, `cfw_exit` |
 
 The C library is reduced to memory, text, characters, numbers, `snprintf` and mathematics: the headers in `include-app/libc`. The exact
-list of functions is in `lib/app/symbols.txt`; the build refuses an app that needs anything else, such as
+list of functions, each with the `min_framework` it needs, is in `lib/app/symbols.txt`; the build refuses an app that needs anything else, such as
 direct access to files, processes, sockets or QNX devices.
 
 ## Sound

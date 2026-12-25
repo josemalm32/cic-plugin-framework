@@ -18,8 +18,8 @@ def inventory(sdk):
             and '__pycache__' not in p.parts and p.suffix!='.pyc'}
 
 
-def write_manifest(sdk,version,revision,dirty):
-    manifest={'format':1,'framework_version':version,'revision':revision,
+def write_manifest(sdk,version,revision,dirty,abi):
+    manifest={'format':1,'framework_version':version,'framework_abi':abi,'revision':revision,
               'dirty_source':dirty,'state':'BUILD_ONLY_NOT_VEHICLE_VALIDATED',
               'files':{name:sha(path) for name,path in inventory(sdk).items()}}
     (sdk/'sdk.json').write_bytes((json.dumps(manifest,indent=2)+'\n').encode())
@@ -38,7 +38,7 @@ def verify(sdk):
 
 
 def export():
-    from build import version
+    from build import framework_abi, version
     sdk=ROOT/'out/sdk';assets=ROOT/'sdk'
     old=sdk/'sdk.json'
     if old.exists():
@@ -59,7 +59,7 @@ def export():
         if not (sdk/name).is_file():raise ValueError('Incomplete SDK: '+name)
     revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True).strip())
-    m=write_manifest(sdk,version(),revision,dirty);verify(sdk)
+    m=write_manifest(sdk,version(),revision,dirty,int(framework_abi()));verify(sdk)
     from build import local_paths
     for name,path in inventory(sdk).items():
         if local_paths(path.read_bytes()):raise ValueError('Local path in '+name)

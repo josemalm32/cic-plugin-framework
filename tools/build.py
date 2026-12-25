@@ -342,6 +342,21 @@ strcspn strspn sprintf isalnum isalpha isdigit isspace isxdigit tolower toupper
 fabs floor ceil sqrt sin cos tan asin acos atan atan2 exp log log10 pow fmod'''.split()
 
 
+def app_abis():
+    """{function of app.h: framework ABI in which it appeared}, complete and possible."""
+    import re
+    lines = (ROOT / 'tools/app_abi.txt').read_text(encoding='ascii').splitlines()
+    pairs = [line.split() for line in lines if line and not line.startswith('#')]
+    table = {name: int(abi) for name, abi in pairs}
+    declared = set(re.findall(r'\b(cfw_\w+)\(', (ROOT / 'include/cicfw/app.h').read_text(encoding='utf-8'))) - {'cfw_app_query'}
+    if len(table) != len(pairs) or set(table) != declared:
+        raise ValueError('tools/app_abi.txt does not match app.h: ' + (', '.join(sorted(set(table) ^ declared)) or 'repeated line'))
+    wrong = sorted(n for n, abi in table.items() if not 5 <= abi <= int(framework_abi()))
+    if wrong:
+        raise ValueError('tools/app_abi.txt: ABI outside 5 to %s: %s' % (framework_abi(), ', '.join(wrong)))
+    return table
+
+
 def build_app_host(t, sdk, b):
     """cicfw-app: process of the type=app plugins. LVGL is linked in, like in the working renderers."""
     from fetch_lvgl import prepare
@@ -378,13 +393,12 @@ def build_app_host(t, sdk, b):
     missing = [n for n in APP_LIBC if not any(lib.get(n, (0, 0, 0))[2] for lib in (libc, libm))]
     if missing or set(elf.needed()) != {'libc.so.2', 'libm.so.2', 'libsocket.so.2'}:  # libm: for the apps
         raise ValueError(f'cicfw-app: missing {missing}, needs {elf.needed()}')
-    import re
-    declared = set(re.findall(r'\b(cfw_\w+)\(', (ROOT / 'include/cicfw/app.h').read_text(encoding='utf-8'))) - {'cfw_app_query'}
-    if declared - set(own):
-        raise ValueError('cicfw-app does not export: ' + ', '.join(sorted(declared - set(own))))
+    abis = app_abis()
+    if set(abis) - set(own):
+        raise ValueError('cicfw-app does not export: ' + ', '.join(sorted(set(abis) - set(own))))
     listing = sdk / 'lib/app/symbols.txt'
     listing.parent.mkdir(parents=True, exist_ok=True)
-    listing.write_text('\n'.join([*own, *sorted(APP_LIBC)]) + '\n', encoding='ascii', newline='\n')
+    listing.write_text(''.join('%s %d\n' % (n, abis.get(n, 5)) for n in [*own, *sorted(APP_LIBC)]), encoding='ascii', newline='\n')
     return binary
 
 
