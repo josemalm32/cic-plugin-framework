@@ -26,7 +26,34 @@
 
 The installer writes its report to `CFWINSTALL.TXT` on the stick. It never touches Android Auto or other BMW plugins.
 
-<p align="center"><img src="../images/install-flow.svg" width="95%" alt="USB installer flow"></p>
+```mermaid
+flowchart TB
+    accTitle: USB installer
+    accDescr: The installer exports the logs first. With logs_only it ends there, with uninstall it removes CFW. Otherwise it copies the changed files to the HDD, writes CFW to flash after a space check and a backup, installs or updates the apps on the stick and writes their menu entries. The CIC reboots only if something changed.
+
+    stick(["Stick inserted"])
+    logs["<b>Export logs</b><br/>to CFWLOGS/ on the stick"]
+    mode{"logs_only or uninstall in CFW/?"}
+    remove["<b>Remove CFW</b><br/>apps stay unless uninstall_apps is there too"]
+    hdd["<b>HDD</b><br/>copy and check the changed files"]
+    flash["<b>Flash</b><br/>if CFW differs: back up to CFWBACKUP/, then write"]
+    apps["<b>Apps</b><br/>install new ones, update older ones, write entries R00..R15"]
+    changed{"Something changed?"}
+    reboot(["CIC reboots"])
+    same(["No reboot"])
+    stop(["Error on screen, flash unchanged"])
+
+    stick --> logs --> mode
+    mode -->|neither| hdd --> flash --> apps --> changed
+    mode -->|uninstall| remove --> changed
+    mode -->|logs_only| same
+    hdd -.->|copy failed| stop
+    flash -.->|cannot start writing| stop
+    changed -->|yes| reboot
+    changed -->|no| same
+```
+
+An error after the writing has started also stops the installer without a reboot: see [troubleshooting](#troubleshooting).
 
 ### What the installer does
 
