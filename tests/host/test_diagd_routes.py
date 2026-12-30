@@ -47,13 +47,14 @@ class Car:
             c.sendall(bytes([0, 8, 6, 0xdb, 0, 1, 0, 2, 0, 4, 3, 4, 0, 12 + len(reg), 2, 0xdb, 0, 0, 2, 0, 10, 1, 12, 0]) + reg)
             tester = self.frame(c)[6]
             self.sessions.append(tester)
-            if self.broken.get(tester) != 'dead': self.broken.pop(tester, None)
+            if self.broken.get(tester) not in ('dead', 'dead reads'): self.broken.pop(tester, None)
             while True:
                 r = self.frame(c)
                 ecu, q = r[13], r[14:]
                 self.log.append((tester, ecu, q.hex()))
-                if tester in self.broken:                      # MOST error or nothing, until the session is opened again
-                    if self.broken[tester] == 'most':
+                how = self.broken.get(tester)
+                if how and not (how in ('reads', 'dead reads') and q[:1] in (b'\x1a', b'\x22')):  # MOST error or nothing, until the session is opened again
+                    if how != 'silent' and how != 'dead':
                         c.sendall(bytes([0, 14, 2, 0xdb, 0, 0, 6, tester, 0, 0x50, 0x0f, 0, 4, 0x0c]))
                     continue
                 here = self.reach.get(tester, ())
@@ -145,9 +146,30 @@ def broken():
     return bad
 
 
+def reads():
+    """The ECU still identifies itself, but every read of it fails: that must not pass for a recovery."""
+    bad = []
+    for how, want in (('reads', [0xfa, 0xfa]), ('dead reads', [0xfa, 0xfa, 0xf7])):
+        car = Car({0xfa: {0x12, 0x40}, 0xf7: {0x12, 0x40}, 0xf4: {0x40}})
+        try:
+            car.ask('12', '1A80')
+            if 'rc=0' not in car.ask('12', '2C100001'): bad.append('first read')
+            car.broken[0xfa] = how
+            end, turn = time.time() + 55, 0
+            while 'rc=0' not in car.ask('12', '2C100001'):
+                turn += 1
+                if turn % 3 == 0: car.ask('12', '1A80')     # an app identifies the ECU again too
+                if time.time() > end: bad.append((how, 'not recovered')); break
+                time.sleep(0.5)
+            if [t for i, t in enumerate(car.sessions) if i < 2 or t != car.sessions[i - 1]] != want: bad.append((how, car.sessions))
+        finally:
+            car.service.kill()
+    return bad
+
+
 def main():
-    with ThreadPoolExecutor(4) as pool:
-        jobs = {f.__name__: pool.submit(f) for f in (e60, ignition, e90, broken)}
+    with ThreadPoolExecutor(5) as pool:
+        jobs = {f.__name__: pool.submit(f) for f in (e60, ignition, e90, broken, reads)}
         bad = {n: j.result() for n, j in jobs.items() if j.result()}
     print('FAIL %s' % bad if bad else 'test_diagd_routes OK')
     return 1 if bad else 0

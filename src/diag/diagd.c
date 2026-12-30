@@ -157,6 +157,8 @@ static unsigned silences;
 static unsigned deaf;               /* requests of the main session without an answer since the last one */
 static cicfw_u32 deaf_since;
 static int renewed;                 /* it was opened again for that and nothing has answered yet */
+static int lost_read = -1;          /* ECU of the last read without an answer: identifying itself is not a recovery */
+static unsigned prefer = SERVICE_TESTER; /* the other one when reads fail also after opening the session again */
 static int heard;                   /* something answered in this session */
 static int engine_silent;           /* the engine was asked and its route is not known */
 static CicFwMoip second;            /* session of routes.other */
@@ -189,17 +191,20 @@ static int ready(CicFwMoip *m, Answer *a)
     } else if (m->sock >= 0 && deaf >= DEAF_REQUESTS && cicfw_clock_ms() - deaf_since >= DEAF_MS &&
                (!renewed || cicfw_clock_ms() - searched >= ROUTE_AGAIN_MS)) {
         cicfw_moip_close(m);
-        if (renewed) routes.main = 0;
+        if (renewed) {
+            routes.main = 0;
+            if (lost_read >= 0) prefer = prefer == SERVICE_TESTER ? CICFW_DIAG_TESTER : SERVICE_TESTER;
+        }
         renewed = 1;
     }
     if (m->sock < 0 && (!was_refused || cicfw_clock_ms() - refused >= REOPEN_MS)) {
         cicfw_moip_close(&second);
         if (!routes.main) memset(via, 0, sizeof via);
         note[0] = 0;
-        rc = cicfw_moip_open_routes(m, moip_port, SERVICE_TESTER, &routes, 8000u, note, sizeof note);
+        rc = cicfw_moip_open_routes(m, moip_port, prefer, &routes, 8000u, note, sizeof note);
         if (rc == -1) { /* a broken connection is worth a second try */
             note[0] = 0;
-            rc = cicfw_moip_open_routes(m, moip_port, SERVICE_TESTER, &routes, 8000u, note, sizeof note);
+            rc = cicfw_moip_open_routes(m, moip_port, prefer, &routes, 8000u, note, sizeof note);
         }
         was_refused = rc != 0;
         refused = searched = cicfw_clock_ms();
@@ -235,9 +240,19 @@ static int echoes(const unsigned char *req, const CicFwDiagFrame *f)
     }
 }
 
-static void unanswered(const CicFwMoip *m)
+static void unanswered(const CicFwMoip *m, unsigned target, int ident)
 {
-    if (m != &second && !deaf++) deaf_since = cicfw_clock_ms();
+    if (m == &second) return;
+    if (!deaf++) deaf_since = cicfw_clock_ms();
+    if (!ident) lost_read = (int)target;
+}
+
+/* An ECU may identify itself while every read of it fails (MOST error 04/0C): that is not an answer yet. */
+static void answered(const CicFwMoip *m, unsigned target, int ident)
+{
+    if (m == &second || (ident && lost_read == (int)target)) return;
+    deaf = renewed = 0;
+    lost_read = -1;
 }
 
 /* One request. A missed reply or a MOST error keeps the session: opening another takes over 2 s. */
@@ -256,7 +271,7 @@ static int exchange(CicFwMoip *m, unsigned target, const unsigned char *req, uns
         if (!r) break;
         if (r < 0 && m->most_error) {
             late[target] = 1;
-            unanswered(m);
+            unanswered(m, target, ident);
             failed(a, CICFW_DIAGC_MOST, "ecu=%02X service=%02X MOST error %02X/%02X", target, req[0], m->most_error, m->most_info);
             return -1;
         }
@@ -271,7 +286,7 @@ static int exchange(CicFwMoip *m, unsigned target, const unsigned char *req, uns
             a->nrc = f->bytes[2];
         } else if (!echoes(req, f)) continue;
         heard = 1;
-        if (m != &second) deaf = renewed = 0;
+        answered(m, target, ident);
         if (!routes.main) routes.main = m->tester;
         if (is_engine(target)) { routes.engine = 1; engine_silent = 0; }
         if (ident) {
@@ -282,7 +297,7 @@ static int exchange(CicFwMoip *m, unsigned target, const unsigned char *req, uns
     }
     late[target] = 1;
     ++silences;
-    unanswered(m);
+    unanswered(m, target, ident);
     if (is_engine(target)) engine_silent = 1;
     return 2;
 lost:
@@ -336,7 +351,7 @@ static void run_all(CicFwMoip *m, const Job *j, Answer *a)
         if (f->source < 256u && f->bytes[0] != 0x7f) protocol[f->source] = (unsigned char)cf_ident(req, j->key[2]);
         if (is_engine(f->source)) { routes.engine = 1; engine_silent = 0; }
     }
-    if (n) { heard = 1; deaf = renewed = 0; }
+    if (n) { heard = 1; if (lost_read < 0) deaf = renewed = 0; }
     if (n && !routes.main) routes.main = m->tester;
     a->result = 0;
     a->nrc = (unsigned)n;

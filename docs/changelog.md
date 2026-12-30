@@ -4,6 +4,12 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.12.5 — values that stop while driving
+
+- The shared diagnosis service also opens its session again when the ECU still identifies itself but every read of it fails. In
+  0.12.4 each identification counted as an answer, so it never did.
+- If the reads fail after that too, it looks for the route again and starts with the other tester (`F7` or `FA`).
+
 ## 0.12.4 — diagnosis that comes back by itself
 
 - When the ECUs answered and then only errors or silence arrive, the shared diagnosis service opens its session again after a few

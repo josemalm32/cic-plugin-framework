@@ -50,7 +50,7 @@ cicfw_diagc_close(&c);
 | Equal requests | clients asking the same while it waits or runs get the same answer |
 | Stored answers | returned when younger than `max_age_ms`; `cached` and `age_ms` tell it. `0` always asks the car |
 | Failures | a timeout or a lost session is reported as such, never replaced by an old value. A silent ECU is not asked the same again for 2 s, unless a client of the screen asks with `max_age_ms = 0` |
-| Missed reply or MOST error | the session stays open. Before the next request that ECU identifies itself, so a late reply is never taken for another value. After six requests in a row without an answer, over 5 s or more, the session is opened again |
+| Missed reply or MOST error | the session stays open. Before the next request that ECU identifies itself, so a late reply is never taken for another value. After six requests in a row without an answer, over 5 s or more, the session is opened again. An ECU that identifies itself while its reads fail does not count as an answer |
 | Connection | `cicfw_diagc_ready` opens it and gives a text for the log. A query opens it too |
 | ECUs of the car | `cicfw_diagc_identify_all` sends `1A 80` to `EF` or `22 F1 50` to `DF` and returns every reply |
 | Sequences | up to three steps run with nothing in between, e.g. clear a dynamic block, define it and read it. A refused clear does not end it |
