@@ -4,6 +4,17 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.12.4 Build51 Recovery Test 2 (unofficial)
+
+- Queue recovery for bursts of three MOST 04/0C engine read failures, even when the client stops polling; remember pending recovery through the cooldown.
+- Reopen the known route first; if engine data remains unavailable, discard the cached routes and use the existing read-only route discovery, preferring the alternate FA/F7 tester. Space subsequent rediscovery attempts at least 30 seconds apart. A real data reply ends escalation.
+- Clear stale routing/protocol/block-owner metadata when switching routes. Log the route discovery outcome.
+
+## 0.12.4 Build51 Recovery Test 1 (unofficial)
+
+- Track repeated engine data-read timeouts/MOST errors independently of successful identification and other ECUs. Close the MOIP sessions at a job boundary, with a recovery cooldown, and let the existing route logic reopen them. No extra ECU writes or failed-request replay.
+- Record the test service version, engine read failures and recovery actions in a bounded log included in CFWLOGS.
+
 ## 0.12.4 — diagnosis that comes back by itself
 
 - When the ECUs answered and then only errors or silence arrive, the shared diagnosis service opens its session again after a few
