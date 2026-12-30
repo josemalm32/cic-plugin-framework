@@ -354,6 +354,9 @@ int cicfw_moip_receive(void *ctx, CicFwDiagFrame *frame, cicfw_u32 deadline)
         int r = next_event(m, &ev, deadline);
         if (r <= 0) return r;
         if (m->network == 0) return -1;
+        /* 04/0C: a reply (OpType 0C) that came back to the gateway. A request goes out as OpType 0, so this says
+         * nothing about ours: its reply may still come, or be the one before. Without a reply it stays in most_error. */
+        if (ev.type == CICFW_MOIP_EV_ERROR && ev.a == 4 && ev.b == 0x0c) continue;
         if (ev.type == CICFW_MOIP_EV_ERROR) return -1;
         if (ev.type == CICFW_MOIP_EV_DIAG) { *frame = ev.frame; return 1; }
     }

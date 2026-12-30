@@ -16,7 +16,7 @@ def free_port():
 
 class Car:
     def __init__(self, reach):
-        self.reach, self.sessions, self.log, self.broken = reach, [], [], {}
+        self.reach, self.sessions, self.log, self.broken, self.bounce = reach, [], [], {}, 0
         self.srv = socket.socket(); self.srv.bind(('127.0.0.1', 0)); self.srv.listen(8)
         threading.Thread(target=self.accept, daemon=True).start()
         self.port = free_port()
@@ -61,6 +61,7 @@ class Car:
                 a = bytes([q[0] + 0x40]) + q[1:2] + bytes([tester])
                 for src in sorted(here) if ecu in (0xef, 0xdf) else [ecu] if ecu in here else []:
                     c.sendall(bytes([0, 14 + len(a), 2, 0xdb, 0, 0, 6, tester, 0, 0x50, 0x0c, 0, src, tester]) + a)
+                    if self.bounce: c.sendall(bytes([0, 14, 2, 0xdb, 0, 0, 6, tester, 0, 0x50, 0x0f, 0, 4, 0x0c]))
         except OSError:
             pass
         c.close()
@@ -167,9 +168,25 @@ def reads():
     return bad
 
 
+def bounced():
+    """MOST error 04/0C after each good reply: it must not spoil the next request."""
+    car, bad = Car({0xfa: {0x12, 0x40}, 0xf7: {0x12, 0x40}, 0xf4: {0x40}}), []
+    try:
+        car.ask('12', '1A80')
+        car.bounce = 1
+        for i in range(12):
+            q = '1A80' if i % 4 == 3 else '2C1000%02X' % (i + 1)
+            r = car.ask('12', q)
+            if 'rc=0' not in r: bad.append((q, r))
+        if car.sessions != [0xfa]: bad.append(('one session', car.sessions))
+    finally:
+        car.service.kill()
+    return bad
+
+
 def main():
-    with ThreadPoolExecutor(5) as pool:
-        jobs = {f.__name__: pool.submit(f) for f in (e60, ignition, e90, broken, reads)}
+    with ThreadPoolExecutor(6) as pool:
+        jobs = {f.__name__: pool.submit(f) for f in (e60, ignition, e90, broken, reads, bounced)}
         bad = {n: j.result() for n, j in jobs.items() if j.result()}
     print('FAIL %s' % bad if bad else 'test_diagd_routes OK')
     return 1 if bad else 0

@@ -4,6 +4,12 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.12.6 — live values that went away after some minutes
+
+- MOST error `04/0C` no longer ends the request that is waiting. It is about a reply that came back to the gateway of the CIC, not
+  about our request, and it could belong to the reply before. Taken as a failure, it made each read fail, while the identification
+  of the ECU went on working, until the CIC was restarted.
+
 ## 0.12.5 — values that stop while driving
 
 - The shared diagnosis service also opens its session again when the ECU still identifies itself but every read of it fails. In

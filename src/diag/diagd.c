@@ -299,6 +299,10 @@ static int exchange(CicFwMoip *m, unsigned target, const unsigned char *req, uns
     ++silences;
     unanswered(m, target, ident);
     if (is_engine(target)) engine_silent = 1;
+    if (m->most_error) {            /* errors that say nothing about this request, and no reply */
+        failed(a, CICFW_DIAGC_MOST, "ecu=%02X service=%02X MOST error %02X/%02X", target, req[0], m->most_error, m->most_info);
+        return -1;
+    }
     return 2;
 lost:
     failed(a, CICFW_DIAGC_LOST, "ecu=%02X service=%02X connection lost net=%d", target, req[0], m->network);
