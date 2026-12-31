@@ -8,6 +8,7 @@
  * by itself after a minute without clients.
  *   cfwdiagd [-p moip-port] [-l listen-port] */
 #include "diag/net.h"
+#include "runtime/logfile.h"
 #include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -16,6 +17,9 @@
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #define MAX_CLIENTS 12
 #define MAX_JOBS    MAX_CLIENTS /* a client has one request at a time */
@@ -42,6 +46,10 @@
 #define DEAF_REQUESTS 6u
 #ifndef DEAF_MS
 #define DEAF_MS 5000u
+#endif
+/* One ECU that did answer reads and is silent while others answer: after two tries, only now and then. It may be off. */
+#ifndef SILENT_ECU_MS
+#define SILENT_ECU_MS 120000u
 #endif
 /* F7 is what apps with their own session use; FA reaches the same ECUs. */
 #define SERVICE_TESTER 0xfau
@@ -160,6 +168,14 @@ static int renewed;                 /* it was opened again for that and nothing 
 static int lost_read = -1;          /* ECU of the last read without an answer: identifying itself is not a recovery */
 static unsigned prefer = SERVICE_TESTER; /* the other one when reads fail also after opening the session again */
 static int heard;                   /* something answered in this session */
+/* Reads of each ECU: the answers of the others say nothing about one that went silent. */
+static struct {
+    unsigned char known;            /* it answered a read */
+    unsigned char lost;             /* a read of it was lost since then */
+    unsigned char tries;            /* sessions opened again for it */
+    unsigned missed;
+    cicfw_u32 since;
+} reads[256];
 static int engine_silent;           /* the engine was asked and its route is not known */
 static CicFwMoip second;            /* session of routes.other */
 static unsigned char via[256];      /* session that reaches each ECU: 0 not known, 1 main, 2 second */
@@ -178,24 +194,71 @@ static void failed(Answer *a, unsigned reason, const char *format, ...)
     a->size = (unsigned)strlen((char *)a->bytes);
 }
 
+/* For CFWLOGS, only with Settings > CFW > Logging on. Worker only. */
+static void note_log(const char *format, ...)
+{
+#ifndef _WIN32
+    static const char dir[] = CF_LOG_ROOT "/cfwdiagd", file[] = CF_LOG_ROOT "/cfwdiagd/plugin.log";
+    va_list args;
+    FILE *f;
+    if (access(CF_LOG_FLAG, F_OK)) return;
+    (void)mkdir(CF_LOG_ROOT, 0755);
+    (void)mkdir(dir, 0755);
+    cf_log_trim(file);
+    if (!(f = fopen(file, "a"))) return;
+    fprintf(f, "%ld ", (long)time(0));
+    va_start(args, format);
+    vfprintf(f, format, args);
+    va_end(args);
+    fputc('\n', f);
+    fclose(f);
+#else
+    (void)format;
+#endif
+}
+
+/* An ECU whose reads are lost while the session works for others. -1 = none. */
+static int silent_ecu(cicfw_u32 searched)
+{
+    cicfw_u32 now = cicfw_clock_ms();
+    int i;
+    for (i = 0; i < 256; ++i)
+        if (reads[i].known && reads[i].lost && reads[i].missed >= DEAF_REQUESTS && now - reads[i].since >= DEAF_MS &&
+            (!reads[i].tries || now - searched >= (reads[i].tries < 2u ? ROUTE_AGAIN_MS : SILENT_ECU_MS))) return i;
+    return -1;
+}
+
 /* 1 = open. a->bytes: how the route was found, or why there is none. */
 static int ready(CicFwMoip *m, Answer *a)
 {
     static cicfw_u32 refused, searched;
     static int was_refused, rc;
     static char note[400];
+    int ecu;
     if (m->sock >= 0 && cicfw_clock_ms() - searched >= ROUTE_AGAIN_MS &&
         ((!routes.main && !heard && silences >= ROUTE_SILENCES) || (engine_silent && !routes.engine))) {
+        note_log("searching the route again: tester=%02X engine_silent=%d", m->tester, engine_silent);
         cicfw_moip_close(m);
         routes.main = 0;            /* the ignition may be on now */
     } else if (m->sock >= 0 && deaf >= DEAF_REQUESTS && cicfw_clock_ms() - deaf_since >= DEAF_MS &&
                (!renewed || cicfw_clock_ms() - searched >= ROUTE_AGAIN_MS)) {
+        note_log("nothing answers: tester=%02X requests=%u lost_read=%02X, %s", m->tester, deaf,
+                 (unsigned)lost_read & 0xffu, renewed ? "new search" : "opening again");
         cicfw_moip_close(m);
         if (renewed) {
             routes.main = 0;
             if (lost_read >= 0) prefer = prefer == SERVICE_TESTER ? CICFW_DIAG_TESTER : SERVICE_TESTER;
         }
         renewed = 1;
+    } else if (m->sock >= 0 && (ecu = silent_ecu(searched)) >= 0) {
+        note_log("ecu=%02X lost %u reads while others answer: tester=%02X, %s", ecu, reads[ecu].missed, m->tester,
+                 reads[ecu].tries ? "new search" : "opening again");
+        cicfw_moip_close(m);
+        if (reads[ecu].tries) {
+            routes.main = 0;
+            prefer = m->tester == SERVICE_TESTER ? CICFW_DIAG_TESTER : SERVICE_TESTER;
+        }
+        if (reads[ecu].tries < 2u) ++reads[ecu].tries;
     }
     if (m->sock < 0 && (!was_refused || cicfw_clock_ms() - refused >= REOPEN_MS)) {
         cicfw_moip_close(&second);
@@ -208,7 +271,9 @@ static int ready(CicFwMoip *m, Answer *a)
         }
         was_refused = rc != 0;
         refused = searched = cicfw_clock_ms();
+        note_log("session: rc=%d tester=%02X other=%02X engine=%d %s", rc, m->tester, routes.other, routes.engine, note);
         silences = deaf = 0;
+        for (ecu = 0; ecu < 256; ++ecu) reads[ecu].missed = 0;
         heard = engine_silent = 0;
         memset(late, 0, sizeof late);
     }
@@ -244,13 +309,30 @@ static void unanswered(const CicFwMoip *m, unsigned target, int ident)
 {
     if (m == &second) return;
     if (!deaf++) deaf_since = cicfw_clock_ms();
-    if (!ident) lost_read = (int)target;
+    if (!reads[target].missed++) {
+        static cicfw_u32 told;
+        reads[target].since = cicfw_clock_ms();
+        if (reads[target].known && reads[target].since - told >= 10000u) {
+            told = reads[target].since;
+            note_log("ecu=%02X no answer: tester=%02X ident=%d MOST error %02X/%02X", target, m->tester, ident, m->most_error, m->most_info);
+        }
+    }
+    if (!ident) {
+        lost_read = (int)target;
+        reads[target].lost = 1;
+    }
 }
 
 /* An ECU may identify itself while every read of it fails (MOST error 04/0C): that is not an answer yet. */
 static void answered(const CicFwMoip *m, unsigned target, int ident)
 {
     if (m == &second || (ident && lost_read == (int)target)) return;
+    if (!ident) {
+        if (reads[target].tries) note_log("ecu=%02X answers its reads again: tester=%02X", target, m->tester);
+        reads[target].known = 1;
+        reads[target].lost = reads[target].tries = 0;
+    }
+    if (!reads[target].lost) reads[target].missed = 0;
     deaf = renewed = 0;
     lost_read = -1;
 }

@@ -1,4 +1,4 @@
-/* Size limit of the log files, shared by the runtime and cicfw-app. */
+/* Place and size limit of the log files, shared by the runtime, cicfw-app and cfwdiagd. */
 #ifndef CF_LOGFILE_H
 #define CF_LOGFILE_H
 #include <stdio.h>
@@ -6,6 +6,9 @@
 
 #ifndef CF_LOG_ROOT
 #define CF_LOG_ROOT "/mnt/hbdebug/cicfw/logs"
+#endif
+#ifndef CF_LOG_FLAG
+#define CF_LOG_FLAG "/mnt/hbdebug/cicfw/logs.on" /* there while Settings > CFW > Logging is on */
 #endif
 #ifndef CF_LOG_MAX
 #define CF_LOG_MAX (1024L * 1024L)

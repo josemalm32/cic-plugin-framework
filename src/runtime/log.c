@@ -29,9 +29,6 @@ static struct LogRecord {
     char text[512];
 } queue[LOG_QUEUE_SIZE];
 static unsigned head, count, dropped;
-#ifndef CF_LOG_FLAG
-#define CF_LOG_FLAG "/mnt/hbdebug/cicfw/logs.on"
-#endif
 static int started, enabled;
 static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t available = PTHREAD_COND_INITIALIZER;

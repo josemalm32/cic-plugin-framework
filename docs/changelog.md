@@ -4,6 +4,15 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## 0.12.7 — an engine that goes silent while other ECUs answer
+
+- The shared diagnosis service counts the lost reads of each ECU apart. The answer of any other ECU used to hide that the engine had
+  stopped answering, and the session was never opened again.
+- It first opens the session again with the same tester. If the reads are still lost it looks for the route again and starts with the
+  other tester (`F7` or `FA`).
+- With `Settings > CFW > Logging` on, the service writes `logs/cfwdiagd/plugin.log`: tester, ECU and MOST error of the first lost
+  request, and each time it opens a session. It is copied to `CFWLOGS` with the others.
+
 ## 0.12.6 — live values that went away after some minutes
 
 - MOST error `04/0C` no longer ends the request that is waiting. It is about a reply that came back to the gateway of the CIC, not

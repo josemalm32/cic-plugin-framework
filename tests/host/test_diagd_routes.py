@@ -16,7 +16,7 @@ def free_port():
 
 class Car:
     def __init__(self, reach):
-        self.reach, self.sessions, self.log, self.broken, self.bounce = reach, [], [], {}, 0
+        self.reach, self.sessions, self.log, self.broken, self.bounce, self.deaf_reads = reach, [], [], {}, 0, ()
         self.srv = socket.socket(); self.srv.bind(('127.0.0.1', 0)); self.srv.listen(8)
         threading.Thread(target=self.accept, daemon=True).start()
         self.port = free_port()
@@ -56,6 +56,9 @@ class Car:
                 if how and not (how in ('reads', 'dead reads') and q[:1] in (b'\x1a', b'\x22')):  # MOST error or nothing, until the session is opened again
                     if how != 'silent' and how != 'dead':
                         c.sendall(bytes([0, 14, 2, 0xdb, 0, 0, 6, tester, 0, 0x50, 0x0f, 0, 4, 0x0c]))
+                    continue
+                if ecu == 0x12 and q[:1] == b'\x2c' and len(self.sessions) in self.deaf_reads:
+                    c.sendall(bytes([0, 14, 2, 0xdb, 0, 0, 6, tester, 0, 0x50, 0x0f, 0, 4, 0x0c]))
                     continue
                 here = self.reach.get(tester, ())
                 a = bytes([q[0] + 0x40]) + q[1:2] + bytes([tester])
@@ -168,6 +171,35 @@ def reads():
     return bad
 
 
+def others():
+    """The reads of the engine are lost while its identification and another ECU go on answering."""
+    bad = []
+    for dead, want in (((1,), [0xfa, 0xfa]), ((1, 2), [0xfa, 0xfa, 0xf7])):
+        car = Car({0xfa: {0x12, 0x40}, 0xf7: {0x12, 0x40}, 0xf4: {0x40}})
+        try:
+            car.ask('12', '1A80')
+            if 'rc=0' not in car.ask('12', '2C100001'): bad.append('first read')
+            car.deaf_reads = dead
+            end = time.time() + 60
+            while 'rc=0' not in car.ask('12', '2C100001'):
+                for ecu, q in (('12', '1A80'), ('40', '1A80'), ('40', '2101')):
+                    if 'rc=0' not in car.ask(ecu, q): bad.append((dead, ecu, q))
+                if time.time() > end: bad.append((dead, 'not recovered')); break
+                time.sleep(0.5)
+            if car.sessions != want: bad.append((dead, car.sessions))
+        finally:
+            car.service.kill()
+    car = Car({0xfa: {0x12, 0x40}, 0xf7: {0x12, 0x40}, 0xf4: {0x40}})      # an ECU that never answered a read opens nothing
+    try:
+        car.ask('12', '1A80')
+        for _ in range(20):
+            car.ask('70', '2101'); car.ask('40', '2101')
+        if car.sessions != [0xfa]: bad.append(('absent ECU', car.sessions))
+    finally:
+        car.service.kill()
+    return bad
+
+
 def bounced():
     """MOST error 04/0C after each good reply: it must not spoil the next request."""
     car, bad = Car({0xfa: {0x12, 0x40}, 0xf7: {0x12, 0x40}, 0xf4: {0x40}}), []
@@ -185,8 +217,8 @@ def bounced():
 
 
 def main():
-    with ThreadPoolExecutor(6) as pool:
-        jobs = {f.__name__: pool.submit(f) for f in (e60, ignition, e90, broken, reads, bounced)}
+    with ThreadPoolExecutor(7) as pool:
+        jobs = {f.__name__: pool.submit(f) for f in (e60, ignition, e90, broken, reads, others, bounced)}
         bad = {n: j.result() for n, j in jobs.items() if j.result()}
     print('FAIL %s' % bad if bad else 'test_diagd_routes OK')
     return 1 if bad else 0
