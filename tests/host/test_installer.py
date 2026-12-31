@@ -58,7 +58,11 @@ class InstallerTests(unittest.TestCase):
         bin_.mkdir()
         (bin_ / 'mount').write_text('#!/bin/sh\necho "mount $*" >> "%s"\n' % (t / 'mount.log').as_posix())
         (bin_ / 'df').write_text('#!/bin/sh\necho "Filesystem 1K-blocks Used Available Use% Mounted"\n'
-                                 'echo "/dev/fs0p3 65024 63973 ${DF_FREE:-1050} 99%% /mnt/EFS_RO"\n')
+                                 'for P; do :; done\n'
+                                 'case "$P" in *efs*) F=${DF_FREE:-1050};; *) F=${HDD_FREE:-66000};; esac\n'
+                                 'echo "/dev/fs0p3 168632 63973 $F 99% $P"\n')
+        for n in ('mount', 'df'):
+            (bin_ / n).chmod(0o755)
         script = (ROOT / 'packaging/installer/copie_scr.plain.sh').read_text(encoding='utf-8')
         script = script.replace('USB=/fs/usb0', 'USB="%s"' % self.usb.as_posix())
         script = script.replace('DIR=/mnt/hbdebug/cicfw', 'DIR="%s"' % self.hdd.as_posix())
@@ -648,6 +652,22 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(rc, 87, log)
         self.assertIn('EFS_FULL_NO_CHANGE', log)
         self.assertFalse(self.flash.exists())
+
+    def test_hdd_full_changes_nothing(self):
+        rc, log = self.run_installer(HDD_FREE='0')
+        self.assertEqual(rc, 89, log)
+        self.assertIn('HDD_FULL_NO_CHANGE', log)
+        self.assertFalse((self.hdd / 'runtime.so').exists())
+        self.assertFalse((self.hdd / 'runtime.so.new').exists())
+        self.assertFalse(self.flash.exists())
+        self.assertFalse((self.t / 'mount.log').exists())
+
+    def test_hdd_full_does_not_stop_an_up_to_date_cic(self):
+        rc, log = self.run_installer()
+        self.assertEqual(rc, 0, log)
+        rc, log = self.run_installer(HDD_FREE='0')
+        self.assertEqual(rc, 0, log)
+        self.assertIn('NEED_KB 0', log)
 
     def test_uninstall_keeps_apps(self):
         self.run_installer()

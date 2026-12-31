@@ -4,6 +4,11 @@ The version text is `CF_VERSION_TEXT` in [runtime.c](../src/runtime/runtime.c). 
 `plugin.ini` (`min_framework`) is compared with `CF_FRAMEWORK_ABI`. Both are independent from the major ABIs of the
 [runtime](../include/cicfw/runtime.h) and the [module](../include/cicfw/module.h) contracts, which are still V1.
 
+## Unreleased
+
+- The USB installer checks the free space of `/mnt/hbdebug` before it copies. When it was full, every copy failed and the screen
+  only said `ERROR 82`. It now stops with `ERROR 89`, and `CFWINSTALL.TXT` says how much is needed and which folders take the space.
+
 ## 0.12.4 — diagnosis that comes back by itself
 
 - When the ECUs answered and then only errors or silence arrive, the shared diagnosis service opens its session again after a few

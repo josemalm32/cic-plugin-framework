@@ -300,6 +300,29 @@ if [ -f "$DIR/pkg.lock" ]; then
  ls -l "$DIR/pkg.lock"
  rm -f "$DIR/pkg.lock" && echo "STALE_PKG_LOCK_REMOVED" || echo "STALE_PKG_LOCK_REMOVE_FAILED"
 fi
+# /mnt/hbdebug es pequeno y otros plugins escriben alli sus logs. Sin sitio las copias fallaban
+# una a una con un ERROR 82 sin explicar. Cuenta lo que crece cada archivo que cambia, mas el mayor:
+# inst deja el .new junto al anterior mientras lo verifica. Las apps las comprueba pkg.sh.
+NEED=0
+BIG=0
+need() {
+ "$V" verify "$2" "$1" >/dev/null 2>&1 && return 0
+ NEW=0; OLD=0
+ for X in $(du -sk "$1" 2>/dev/null); do NEW=$X; break; done
+ if [ -f "$2" ]; then for X in $(du -sk "$2" 2>/dev/null); do OLD=$X; break; done; fi
+ NEED=$((NEED + NEW - OLD))
+ if [ "$NEW" -gt "$BIG" ]; then BIG=$NEW; fi
+}
+for F in runtime.so libcicfw-gfx.so LVGL-LICENCE.txt cfwdiagd cicfw-app pkg.sh; do need "$PAY/$F" "$DIR/$F"; done
+for F in slots.sh cfwtool slot.xml slot.manifest; do need "$PAY/$F" "$DIR/menu/$F"; done
+NEED=$((NEED + BIG))
+df_free "$DIR"
+echo "HDD_FREE_KB ${FREE:-?} NEED_KB $NEED"
+if [ -n "$FREE" ] && [ "$BIG" -gt 0 ] && [ "$FREE" -lt "$NEED" ]; then
+ echo "HDD_FULL_NO_CHANGE (/mnt/hbdebug: necesita / needs $NEED KiB)"
+ du -sk "${DIR%/*}"/* 2>/dev/null
+ flush; exit 89
+fi
 inst "$PAY/runtime.so" "$DIR/runtime.so" 644 || { flush; exit 82; }
 inst "$PAY/libcicfw-gfx.so" "$DIR/libcicfw-gfx.so" 644 || { flush; exit 82; }
 inst "$PAY/LVGL-LICENCE.txt" "$DIR/LVGL-LICENCE.txt" 644 || { flush; exit 82; }
