@@ -19,10 +19,10 @@ flash_end() {
  fi
 }
 
-# efs_free: FREE = KiB libres en la flash (vacío si df no se puede leer).
-efs_free() {
+# df_free PATH: FREE = KiB libres donde esta PATH (vacío si df no se puede leer).
+df_free() {
  FREE=
- df -k "$EFS" > /tmp/cfw_df 2>/dev/null
+ df -k "$1" > /tmp/cfw_df 2>/dev/null
  while read A B C D E; do
   case "$D" in
    *[!0-9]*|"") ;;
@@ -30,8 +30,8 @@ efs_free() {
   esac
  done < /tmp/cfw_df
  rm -f /tmp/cfw_df
- echo "EFS_FREE_KB ${FREE:-?}"
 }
+efs_free() { df_free "$EFS"; echo "EFS_FREE_KB ${FREE:-?}"; }
 
 sync_slots() {
 WANT="$DIR/.slots"  # /tmp has no directories on the CIC (mkdir: Function not implemented)

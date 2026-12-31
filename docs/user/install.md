@@ -31,7 +31,9 @@ The installer writes its report to `CFWINSTALL.TXT` on the stick. It never touch
 ### What the installer does
 
 1. Exports the previous logs to `CFWLOGS/` on the stick.
-2. Copies the changed files to the HDD (`/mnt/hbdebug/cicfw/`) and checks every copy.
+2. Checks the free space of the HDD partition, copies the changed files to it (`/mnt/hbdebug/cicfw/`) and checks every copy. Without
+   enough space it stops with `ERROR 89` before it changes anything: `CFWINSTALL.TXT` has `HDD_FULL_NO_CHANGE` and the size of
+   each folder. Other plugins write their logs there too.
 3. Before writing to flash, checks the free space (at least 64 KiB) and saves the current flash files in `CFWBACKUP/<n>/` on the
    stick.
 4. Writes `CFW.so`, `CFW.xml` and `CFW.manifest` to `/mnt/EFS_RO/Hmi/data/ro/Plugins/CFW/`.
